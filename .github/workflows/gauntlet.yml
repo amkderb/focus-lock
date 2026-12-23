@@ -69,9 +69,36 @@ jobs:
                   'adb shell dumpsys package "$PKG" > "$OUT/pkg.txt" 2>/dev/null || true')
           if old2 in s:
               s = s.replace(old2, new2, 1)
+          # App-picker rows live in a Text next to the search EditText that holds the same
+          # word once typed ("Camera", "Clock"), and the EditText is wider, so coords_of used
+          # to pick the search box. Never match a plain text node on an EditText; content-desc
+          # (how the script taps the search/gate/name fields) still works.
+          old3 = ("    for cand in (txt, desc):\n"
+                  "        if not cand:\n"
+                  "            continue\n"
+                  "        if cand == want:\n"
+                  "            if best_exact is None or area > best_exact[0]:\n"
+                  "                best_exact = (area, cx, cy)\n"
+                  "        if mode != 'exact' and want.lower() in cand.lower():\n"
+                  "            if best_any is None or area > best_any[0]:\n"
+                  "                best_any = (area, cx, cy)")
+          new3 = ("    editable = 'EditText' in (n.get('class') or '')\n"
+                  "    for cand, is_desc in ((txt, False), (desc, True)):\n"
+                  "        if not cand:\n"
+                  "            continue\n"
+                  "        if editable and not is_desc:\n"
+                  "            continue\n"
+                  "        if cand == want:\n"
+                  "            if best_exact is None or area > best_exact[0]:\n"
+                  "                best_exact = (area, cx, cy)\n"
+                  "        if mode != 'exact' and want.lower() in cand.lower():\n"
+                  "            if best_any is None or area > best_any[0]:\n"
+                  "                best_any = (area, cx, cy)")
+          if old3 in s:
+              s = s.replace(old3, new3, 1)
           open(p, 'w').write(s)
           PY
-          grep -n 'camera' scripts/gauntlet.sh | tail -3
+          grep -n "editable = 'EditText'" scripts/gauntlet.sh | tail -3
 
       - name: Run the emulator gauntlet
         uses: reactivecircus/android-emulator-runner@v2
