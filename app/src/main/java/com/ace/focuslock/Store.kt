@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
+import kotlin.jvm.JvmName
 
 class Store private constructor(private val app: Context) {
 
@@ -162,11 +163,13 @@ class Store private constructor(private val app: Context) {
 
     // ---------- edits ----------
 
+    @JvmName("applyOnboarded")
     fun setOnboarded(v: Boolean) {
         onboarded = v
         persist()
     }
 
+    @JvmName("applyStrict")
     fun setStrict(v: Boolean) {
         strict = v
         persist()
@@ -177,11 +180,13 @@ class Store private constructor(private val app: Context) {
         persist()
     }
 
+    @JvmName("applyAllowCalls")
     fun setAllowCalls(v: Boolean) {
         allowCalls = v
         persist()
     }
 
+    @JvmName("applyBlockNotify")
     fun setBlockNotify(v: Boolean) {
         blockNotify = v
         persist()
