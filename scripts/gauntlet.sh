@@ -307,7 +307,7 @@ dump_ui 06-block
 check "block title" "LOCKED BY STUDY" "$OUT/06-block.xml"
 check "block app label" "Demo App" "$OUT/06-block.xml"
 check "block preview pill" "PREVIEW" "$OUT/06-block.xml"
-check "block strict pill" "STRICT MODE" "$OUT/06-block.xml"
+check "block strict reason" "strict mode: no cancel" "$OUT/06-block.xml"
 check "block time left" "TIME LEFT" "$OUT/06-block.xml"
 check "block quote card" "WHILE YOU WAIT" "$OUT/06-block.xml"
 check "block another quote" "ANOTHER QUOTE" "$OUT/06-block.xml"
