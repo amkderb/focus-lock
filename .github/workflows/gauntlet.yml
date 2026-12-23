@@ -9,7 +9,7 @@ permissions:
 jobs:
   gauntlet:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -54,11 +54,14 @@ jobs:
 
       - name: Run the emulator gauntlet
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 33
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          emulator-boot-timeout: 1800
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 3072
           script: bash scripts/gauntlet.sh
