@@ -28,7 +28,7 @@ fun RulesScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
         SectionTitle("SCHEDULES", schedules.size.toString() + " TOTAL")
         if (schedules.isEmpty()) EmptyNote("No schedules yet")
         for (s in schedules) {
-            val skipped = s.skipDate == today
+            val skipped = s.skipDate == today || s.exceptions.contains(today)
             KCard(accent = if (s.enabled && !skipped) C.byIdx(s.colorIdx) else C.Border, modifier = Modifier.padding(bottom = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
@@ -46,13 +46,31 @@ fun RulesScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (skipped) Text("SKIPPED TODAY", color = C.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    else Text("ACTIVE " + Days.label(s.days).uppercase(), color = C.Dim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Spacer(Modifier.weight(1f))
+                    if (skipped) Text("SKIPPED TODAY", color = C.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                    else Text("ACTIVE " + Days.label(s.days).uppercase(), color = C.Dim, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                     SmallBtn(if (skipped) "UNSKIP TODAY" else "SKIP TODAY", if (skipped) C.Amber else C.Muted) {
                         gated {
                             Eggs.fire(store, if (skipped) "unskip_day" else "skip_day")
                             store.toggleSkipToday(s.id)
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    SmallBtn("SKIP NEXT", C.Muted) {
+                        gated {
+                            Eggs.fire(store, "exception_set")
+                            store.skipNext(s.id)
+                        }
+                    }
+                }
+                if (s.exceptions.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("SKIPPED DATES " + s.exceptions.size, color = C.Amber, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                        SmallBtn("CLEAR SKIPS", C.Danger) {
+                            gated {
+                                Eggs.fire(store, "exception_clear")
+                                store.clearSkips(s.id)
+                            }
                         }
                     }
                 }
@@ -66,6 +84,8 @@ fun RulesScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
         RowScroll {
             Chip("+ PRAYER", false, onClick = { gated { Eggs.fire(store, "preset_prayer"); store.addPreset("prayer") } }, accent = C.Gold)
             Chip("+ WORK", false, onClick = { gated { Eggs.fire(store, "preset_work"); store.addPreset("work") } }, accent = C.Cyan)
+            Chip("+ READING", false, onClick = { gated { Eggs.fire(store, "preset_reading"); store.addPreset("reading") } }, accent = C.Violet)
+            Chip("+ GAMING OFF", false, onClick = { gated { Eggs.fire(store, "preset_gaming"); store.addPreset("gaming") } }, accent = C.Pink)
         }
         Spacer(Modifier.height(10.dp))
 

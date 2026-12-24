@@ -255,11 +255,22 @@ fun ScheduleEditor(store: Store, id: String?, onBack: () -> Unit) {
                     targets = targets.toMutableList(),
                     enabled = existing?.enabled ?: true,
                     colorIdx = colorIdx,
-                    skipDate = if (skipToday) todayKey() else ""
+                    skipDate = if (skipToday) todayKey() else "",
+                    exceptions = existing?.exceptions ?: emptyList()
                 )
             )
             Eggs.fire(store, "sched_saved")
             onBack()
+        }
+        if (existing != null && existing.exceptions.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("SKIPPED DATES: " + existing.exceptions.joinToString(", "), color = C.Amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            GhostButton("CLEAR SKIPPED DATES", modifier = Modifier.fillMaxWidth(), fg = C.Danger) {
+                store.clearSkips(existing.id)
+                Eggs.fire(store, "exception_clear")
+                onBack()
+            }
         }
         if (existing != null) {
             Spacer(Modifier.height(8.dp))

@@ -56,6 +56,11 @@ class Store private constructor(private val app: Context) {
     var lastPauseAt by mutableStateOf(0L)
     var lastSummary by mutableStateOf<SessionSummary?>(null)
     var blockBg by mutableStateOf(0)
+    var dailyGoalMin by mutableStateOf(10)
+    var freezesLeft by mutableStateOf(2)
+    var freezeMonth by mutableStateOf("")
+
+    val frozenDays = mutableStateMapOf<String, Boolean>()
 
     var todayFocusSec by mutableStateOf(0)
     var focusDayKey by mutableStateOf(todayKey())
@@ -109,6 +114,10 @@ class Store private constructor(private val app: Context) {
             pauseCount = o.optInt("pauses", 0)
             lastPauseAt = o.optLong("lastPause", 0L)
             blockBg = o.optInt("blockBg", 0)
+            dailyGoalMin = o.optInt("dailyGoal", 10).coerceIn(5, 240)
+            freezesLeft = o.optInt("freezes", 2).coerceIn(0, 2)
+            freezeMonth = o.optString("freezeMonth", monthKey())
+            refillFreezesIfNeeded()
 
             val sch = o.optJSONArray("schedules") ?: JSONArray()
             for (i in 0 until sch.length()) schedules.add(Schedule.from(sch.getJSONObject(i)))
@@ -154,6 +163,12 @@ class Store private constructor(private val app: Context) {
                 val k = bit.next()
                 blockedByApp[k] = byApp.optInt(k, 0)
             }
+            val frz = o.optJSONObject("frozen") ?: JSONObject()
+            val fit = frz.keys()
+            while (fit.hasNext()) {
+                val k = fit.next()
+                frozenDays[k] = frz.optBoolean(k, true)
+            }
             focusDayKey = o.optString("focusDay", todayKey())
             blockedDayKey = o.optString("blockedDay", todayKey())
             todayFocusSec = focusDays[focusDayKey] ?: 0
@@ -185,6 +200,10 @@ class Store private constructor(private val app: Context) {
         weeklyGoalMin = 120
         pauseCount = 0
         lastPauseAt = 0L
+        dailyGoalMin = 10
+        freezesLeft = 2
+        freezeMonth = monthKey()
+        frozenDays.clear()
         defaultEmergencies()
     }
 
@@ -204,6 +223,10 @@ class Store private constructor(private val app: Context) {
         o.put("pauses", pauseCount)
         o.put("lastPause", lastPauseAt)
         o.put("blockBg", blockBg)
+        o.put("dailyGoal", dailyGoalMin)
+        o.put("freezes", freezesLeft)
+        o.put("freezeMonth", freezeMonth)
+        o.put("streak", streak)
         o.put("focusDay", focusDayKey)
         o.put("blockedDay", blockedDayKey)
         val sch = JSONArray()
@@ -237,7 +260,11 @@ class Store private constructor(private val app: Context) {
         val byApp = JSONObject()
         for ((k, v) in blockedByApp) byApp.put(k, v)
         o.put("blockedByApp", byApp)
+        val frz = JSONObject()
+        for ((k, v) in frozenDays) frz.put(k, v)
+        o.put("frozen", frz)
         sp.edit().putString("state", o.toString()).apply()
+        try { FocusWidget.refresh(app) } catch (t: Throwable) { }
     }
 
     // ---------- edits ----------
@@ -311,6 +338,8 @@ class Store private constructor(private val app: Context) {
         val s = when (kind) {
             "prayer" -> Schedule(id = newId(), name = "Prayer", days = Days.ALL, startMin = 13 * 60, endMin = 13 * 60 + 30, targets = distract, enabled = true, colorIdx = 1)
             "work" -> Schedule(id = newId(), name = "Work", days = Days.SCHOOL, startMin = 9 * 60, endMin = 17 * 60, targets = distract, enabled = true, colorIdx = 2)
+            "reading" -> Schedule(id = newId(), name = "Reading", days = Days.ALL, startMin = 20 * 60, endMin = 21 * 60, targets = distract, enabled = true, colorIdx = 4)
+            "gaming" -> Schedule(id = newId(), name = "Gaming off", days = Days.ALL, startMin = 18 * 60, endMin = 19 * 60, targets = distract, enabled = true, colorIdx = 5)
             else -> Schedule(id = newId(), name = "Evening", days = Days.ALL, startMin = 20 * 60, endMin = 22 * 60, targets = distract, enabled = true, colorIdx = 3)
         }
         schedules.add(s)
@@ -400,6 +429,55 @@ class Store private constructor(private val app: Context) {
         persist()
     }
 
+    fun setDailyGoal(min: Int) {
+        dailyGoalMin = min.coerceIn(5, 240)
+        persist()
+    }
+
+    fun dailyGoalSec(): Int = dailyGoalMin * 60
+
+    private fun monthKey(): String {
+        val c = Calendar.getInstance()
+        return String.format("%04d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+    }
+
+    private fun refillFreezesIfNeeded() {
+        val mk = monthKey()
+        if (freezeMonth != mk) {
+            freezeMonth = mk
+            freezesLeft = 2
+        }
+    }
+
+    fun refreshFreezes() {
+        val mk = monthKey()
+        if (freezeMonth != mk) {
+            freezeMonth = mk
+            freezesLeft = 2
+            persist()
+        }
+    }
+
+    fun yesterdayKey(): String {
+        val c = Calendar.getInstance()
+        c.add(Calendar.DAY_OF_MONTH, -1)
+        return String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+    }
+
+    fun qualifiesDay(key: String): Boolean = (focusDays[key] ?: 0) >= FOCUS_DAY_SEC || frozenDays.containsKey(key)
+
+    fun useStreakFreeze(): Boolean {
+        refreshFreezes()
+        val yk = yesterdayKey()
+        if (freezesLeft <= 0) return false
+        if (qualifiesDay(yk)) return false
+        frozenDays[yk] = true
+        freezesLeft -= 1
+        recomputeStreak()
+        persist()
+        return true
+    }
+
     fun canPause(now: Long): Boolean = lastPauseAt <= 0L || now - lastPauseAt >= PAUSE_COOLDOWN_MS
 
     fun pauseCooldownLeft(now: Long): Long {
@@ -453,7 +531,47 @@ class Store private constructor(private val app: Context) {
 
     fun duplicateSchedule(id: String) {
         val s = schedules.firstOrNull { it.id == id && !it.isSession } ?: return
-        schedules.add(s.copy(id = newId(), name = (s.name + " copy").take(24), isSession = false, endsAt = 0L, skipDate = ""))
+        schedules.add(s.copy(id = newId(), name = (s.name + " copy").take(24), isSession = false, endsAt = 0L, skipDate = "", exceptions = emptyList()))
+        persist()
+    }
+
+    fun nextRunDateKey(s: Schedule, now: Long): String {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = now
+        val curMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        for (d in 0..14) {
+            val c = cal.clone() as Calendar
+            c.add(Calendar.DAY_OF_MONTH, d)
+            val key = String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+            if (s.days and Days.bitFor(c.get(Calendar.DAY_OF_WEEK)) == 0) continue
+            if (key == todayKey() && s.skipDate == key) continue
+            if (s.exceptions.contains(key)) continue
+            if (d == 0) {
+                val overnight = s.startMin > s.endMin
+                val over = if (!overnight) curMin >= s.endMin else (curMin >= s.endMin && curMin < s.startMin)
+                if (over) continue
+            }
+            return key
+        }
+        return ""
+    }
+
+    fun skipNext(id: String) {
+        val i = schedules.indexOfFirst { it.id == id && !it.isSession }
+        if (i < 0) return
+        val s = schedules[i]
+        val key = nextRunDateKey(s, System.currentTimeMillis())
+        if (key.isEmpty() || s.exceptions.contains(key)) return
+        schedules[i] = s.copy(exceptions = s.exceptions + key)
+        persist()
+    }
+
+    fun clearSkips(id: String) {
+        val i = schedules.indexOfFirst { it.id == id && !it.isSession }
+        if (i < 0) return
+        val s = schedules[i]
+        if (s.exceptions.isEmpty()) return
+        schedules[i] = s.copy(exceptions = emptyList())
         persist()
     }
 
@@ -474,6 +592,7 @@ class Store private constructor(private val app: Context) {
             blockLog.clear()
             eggsFound.clear()
             focusDays.clear()
+            frozenDays.clear()
             blockedByApp.clear()
             lastSummary = null
             sp.edit().putString("state", raw).apply()
@@ -503,8 +622,28 @@ class Store private constructor(private val app: Context) {
             for (r in sessionLog) sb.append("session,").append(r.name.replace(",", " ")).append(",").append(r.minutes).append(",").append(r.completed).append(",").append(r.blocked).append("\n")
             sb.append("section,app,blocks\n")
             for (p in topBlocked()) sb.append("app,").append(targetLabel(p.first).replace(",", " ")).append(",").append(p.second).append("\n")
+            sb.append("section,block,time,app,title\n")
+            for (b in blockLog) sb.append("block,").append(dateLabel(b.at) + " " + clockLabel(b.at)).append(",").append(targetLabel(b.pkg).replace(",", " ")).append(",").append(b.title.replace(",", " ")).append("\n")
             val dir = app.getExternalFilesDir(null) ?: app.filesDir
             val f = java.io.File(dir, "focuslock-stats-" + todayKey() + ".csv")
+            f.writeText(sb.toString())
+            f.absolutePath
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    fun exportBlockCsv(): String {
+        return try {
+            val sb = StringBuilder()
+            sb.append("time,date,app,package,title\n")
+            for (b in blockLog) {
+                sb.append(clockLabel(b.at)).append(",").append(dateLabel(b.at)).append(",")
+                    .append(targetLabel(b.pkg).replace(",", " ")).append(",")
+                    .append(b.pkg).append(",").append(b.title.replace(",", " ")).append("\n")
+            }
+            val dir = app.getExternalFilesDir(null) ?: app.filesDir
+            val f = java.io.File(dir, "focuslock-blocks-" + todayKey() + ".csv")
             f.writeText(sb.toString())
             f.absolutePath
         } catch (t: Throwable) {
@@ -531,11 +670,12 @@ class Store private constructor(private val app: Context) {
 
     // ---------- sessions ----------
 
-    fun startSession(minutes: Int) {
+    fun startSession(minutes: Int, label: String = "") {
         val now = System.currentTimeMillis()
         val t = allTargets()
+        val nm = label.trim().ifEmpty { "Focus $minutes" }
         val s = Schedule(
-            id = newId(), name = "Focus $minutes", days = Days.ALL, startMin = 0, endMin = 0,
+            id = newId(), name = nm, days = Days.ALL, startMin = 0, endMin = 0,
             targets = ArrayList(t), enabled = true, colorIdx = 1, endsAt = now + minutes * 60000L, isSession = true
         )
         schedules.add(s)
@@ -630,6 +770,7 @@ class Store private constructor(private val app: Context) {
         blockedToday = 0
         brokenLocks = 0
         focusDays.clear()
+        frozenDays.clear()
         blockedByApp.clear()
         blockLog.clear()
         sessionLog.clear()
@@ -643,7 +784,7 @@ class Store private constructor(private val app: Context) {
         var best = 0
         var cur = 0
         var prev = ""
-        val keys = focusDays.filter { (it.value) >= FOCUS_DAY_SEC }.keys.sorted()
+        val keys = (focusDays.filter { it.value >= FOCUS_DAY_SEC }.keys + frozenDays.keys).toSortedSet().toList()
         for (k in keys) {
             cur = if (prev.isNotEmpty() && isNextDay(prev, k)) cur + 1 else 1
             if (cur > best) best = cur
@@ -651,14 +792,14 @@ class Store private constructor(private val app: Context) {
         }
         if (best > longest) longest = best
         var run = 0
-        if ((focusDays[todayKey()] ?: 0) >= FOCUS_DAY_SEC) run = 1
+        if (qualifiesDay(todayKey())) run = 1
         var cal = Calendar.getInstance()
         var steps = 1
         while (steps < 400) {
             val c = cal.clone() as Calendar
             c.add(Calendar.DAY_OF_MONTH, -1)
             val key = String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
-            if ((focusDays[key] ?: 0) >= FOCUS_DAY_SEC) run += 1 else break
+            if (qualifiesDay(key)) run += 1 else break
             cal = c
             steps += 1
         }

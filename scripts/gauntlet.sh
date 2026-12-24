@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Focus Lock Gauntlet (1.1). Wait-driven so it survives a slow (software emulated) phone:
+# Focus Lock Gauntlet (1.3). Wait-driven so it survives a slow (software emulated) phone:
 # every screen is waited for by its text before anything is tapped or checked.
 set -uo pipefail
 
@@ -445,12 +445,15 @@ tap_in 04d-onboarding-done "ENTER FOCUS LOCK" || true
 log "step 4 home + demo block"
 wait_ui "Focus Lock is ON" 90 05-home || true
 check "home title" "FOCUS LOCK" 05-home
-check "home version" "v1.2" 05-home
+check "home version" "v1.3" 05-home
 check "home master on" "Focus Lock is ON" 05-home
 check_absent "home no locking off warning" "LOCKING IS OFF" 05-home
 check "home ring label" "MIN TODAY" 05-home
+check "home quick stats" "THIS WEEK" 05-home
 check "home session button" "START SESSION" 05-home
 check "home duration 25" "25 MIN" 05-home
+check_any "home preset deep work" "DEEP WORK 90" 05-home "$OUT/all-ui.txt"
+check_any "home preset reading" "READING 45" 05-home "$OUT/all-ui.txt"
 check "home demo button" "TRY A BLOCK SCREEN" 05-home
 check "home tabs rules" "RULES" 05-home
 check "home tabs stats" "STATS" 05-home
@@ -498,7 +501,27 @@ check "rules study targets" "Targets: Distractions" 07-rules
 check "rules new schedule" "+ NEW SCHEDULE" 07-rules
 check "rules presets row" "+ PRAYER" 07-rules
 check "rules skip today" "SKIP TODAY" 07-rules
+check "rules skip next button" "SKIP NEXT" 07-rules
+check_any "rules preset reading chip" "+ READING" 07-rules "$OUT/all-ui.txt"
+check_any "rules preset gaming chip" "+ GAMING OFF" 07-rules "$OUT/all-ui.txt"
+tap_in 07-rules "SKIP NEXT" || tap_find "SKIP NEXT" 2 30 || true
+wait_ui "MATH CHECK" 45 07a-gate-skip || true
+solve_gate 07a-gate-skip || true
+wait_ui "RULES & LIMITS" 60 07b-rules-skip || true
+scroll_find "SKIPPED DATES" 6 07c-skip-saved >/dev/null 2>&1 || true
+check "schedule skip next saved" "SKIPPED DATES" 07c-skip-saved
+check "schedule clear skips button" "CLEAR SKIPS" 07c-skip-saved
+tap_in 07c-skip-saved "CLEAR SKIPS" || tap_find "CLEAR SKIPS" 2 30 || true
+wait_ui "MATH CHECK" 45 07d-gate-clear || true
+solve_gate 07d-gate-clear || true
+wait_ui "RULES & LIMITS" 60 07e-rules-cleared || true
+if dump_ui 07f-cleared; then
+  if has_needle "$OUT/07f-cleared.xml" "SKIPPED DATES"; then bad "schedule skips cleared"; else ok "schedule skips cleared"; fi
+else
+  bad "schedule skips cleared"
+fi
 
+scroll_top
 tap_in 07-rules "+ NEW SCHEDULE" || tap_find "+ NEW SCHEDULE" 2 45 || true
 wait_ui "MATH CHECK" 45 08-gate || true
 check "gate title" "MATH CHECK" 08-gate
@@ -693,11 +716,22 @@ check "stats ring" "MIN TODAY" 21-stats
 check "stats rank" "RANK " 21-stats
 check "stats weekly goal" "WEEKLY GOAL" 21-stats
 check "stats weekly goal line" "MIN THIS WEEK" 21-stats
+check "stats daily goal" "DAILY GOAL" 21-stats
+tap_in 21-stats "30m" || true
+wait_ui "0 / 30 min" 20 21a-goal || true
+check "daily goal 30 set" "0 / 30 min" 21a-goal
 check "stats pauses" "PAUSES " 21-stats
 check "stats streak tile" "STREAK" 21-stats
 check "stats longest tile" "LONGEST" 21-stats
 check "stats blocked today tile" "BLOCKED TODAY" 21-stats
 check "stats focus score" "FOCUS SCORE" 21-stats
+scroll_find "STREAK FREEZE" 8 21b-freeze >/dev/null 2>&1 || true
+check "stats streak freeze card" "STREAK FREEZE" 21b-freeze
+check "stats freezes left two" "FREEZES LEFT 2 / 2" 21b-freeze
+tap_in 21b-freeze "FREEZE YESTERDAY" || tap_find "FREEZE YESTERDAY" 2 30 || true
+wait_ui "YESTERDAY FROZEN" 20 21b2-freeze-used || true
+check "streak freeze used" "YESTERDAY FROZEN" 21b2-freeze-used
+check "streak freeze left one" "FREEZES LEFT 1 / 2" 21b2-freeze-used
 scroll_find_slow "WEEK HEATMAP" 6 21c-heatmap >/dev/null 2>&1 || true
 check "stats heatmap" "WEEK HEATMAP" 21c-heatmap
 check "stats heatmap note" "Each square is a day" 21c-heatmap
@@ -710,6 +744,13 @@ wait_ui "CSV EXPORTED" 20 21f-stats-csv || true
 check "stats csv exported" "CSV EXPORTED" 21f-stats-csv
 adb shell "cat /storage/emulated/0/Android/data/$PKG/files/focuslock-stats-*.csv" > "$OUT/stats-csv.txt" 2>/dev/null || true
 if grep -q "focus_score" "$OUT/stats-csv.txt"; then ok "stats csv file has rows"; else bad "stats csv file has rows"; fi
+scroll_find "EXPORT BLOCK LOG" 4 21g-block-export >/dev/null 2>&1 || true
+check "stats export block log button" "EXPORT BLOCK LOG" 21g-block-export
+tap_in 21g-block-export "EXPORT BLOCK LOG" || tap_find "EXPORT BLOCK LOG" 2 30 || true
+wait_ui "BLOCK LOG EXPORTED" 20 21h-block-csv || true
+check "block log csv exported" "BLOCK LOG EXPORTED" 21h-block-csv
+adb shell "cat /storage/emulated/0/Android/data/$PKG/files/focuslock-blocks-*.csv" > "$OUT/blocks-csv.txt" 2>/dev/null || true
+if grep -q "time,date,app" "$OUT/blocks-csv.txt"; then ok "block csv file has rows"; else bad "block csv file has rows"; fi
 scroll_find "RESET STATS" 4 21d-stats >/dev/null 2>&1 || true
 check_any "stats total blocked tile" "TOTAL BLOCKED" 21-stats "$OUT/all-ui.txt"
 check_any "stats broken locks tile" "BROKEN LOCKS" 21-stats "$OUT/all-ui.txt"
@@ -763,10 +804,10 @@ fi
 wait_ui "INVALID BACKUP TEXT" 20 23g-invalid || true
 check "restore rejects junk" "INVALID BACKUP TEXT" 23g-invalid
 for i in 1 2 3 4 5 6 7 8 9 10; do
-  if dump_ui scroll2 && has_needle "$OUT/scroll2.xml" "FOCUS LOCK v1.2"; then cp "$OUT/scroll2.xml" "$OUT/23c-settings.xml"; break; fi
+  if dump_ui scroll2 && has_needle "$OUT/scroll2.xml" "FOCUS LOCK v1.3"; then cp "$OUT/scroll2.xml" "$OUT/23c-settings.xml"; break; fi
   scroll_mid
 done
-if [ ! -f "$OUT/23c-settings.xml" ] || ! has_needle "$OUT/23c-settings.xml" "FOCUS LOCK v1.2"; then cp -f "$OUT/scroll2.xml" "$OUT/23c-settings.xml" 2>/dev/null || true; fi
+if [ ! -f "$OUT/23c-settings.xml" ] || ! has_needle "$OUT/23c-settings.xml" "FOCUS LOCK v1.3"; then cp -f "$OUT/scroll2.xml" "$OUT/23c-settings.xml" 2>/dev/null || true; fi
 check_any "settings quotes section" "QUOTE OF THE LOCK" 23-settings "$OUT/all-ui.txt"
 check_any "settings quotes add" "ADD QUOTE" 23-settings "$OUT/all-ui.txt"
 check_any "settings emergency contacts" "EMERGENCY CONTACTS" 23-settings "$OUT/all-ui.txt"
@@ -777,7 +818,8 @@ check_any "settings hint card" "EGGS FOUND" 23-settings 23e-backup-copied 23f-re
 check_any "settings egg log button" "EGG LOG" 23-settings "$OUT/all-ui.txt"
 check_any "settings honest limits" "HONEST LIMITS" 23-settings "$OUT/all-ui.txt"
 check_any "settings honest uninstall" "cannot block its own uninstall" 23-settings "$OUT/all-ui.txt"
-check_any "settings version" "FOCUS LOCK v1.2" 23-settings 23c-settings "$OUT/all-ui.txt"
+check_any "settings version" "FOCUS LOCK v1.3" 23-settings 23c-settings "$OUT/all-ui.txt"
+check_any "settings eggs total 145" "/ 145" 23-settings "$OUT/all-ui.txt"
 check_any "settings block bg section" "BLOCK PAGE BACKGROUND" 23b-bg "$OUT/all-ui.txt"
 check_any "settings backup section" "BACKUP" 23d-backup "$OUT/all-ui.txt"
 check "settings build sha" "Build " 23c-settings
@@ -863,6 +905,7 @@ adb shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
 sleep 2
 adb shell dumpsys package "$PKG" > "$OUT/pkg.txt" 2>/dev/null || true
 if grep -qi "FocusAccessibility" "$OUT/pkg.txt"; then ok "accessibility service declared"; else bad "accessibility service declared"; fi
+if grep -q "FocusWidget" "$OUT/pkg.txt"; then ok "widget provider declared"; else bad "widget provider declared"; fi
 adb shell settings get secure enabled_accessibility_services > "$OUT/a11y_setting.txt" 2>/dev/null || true
 if grep -q "com.ace.focuslock" "$OUT/a11y_setting.txt"; then ok "accessibility enabled in secure settings"; else bad "accessibility enabled in secure settings"; fi
 adb shell dumpsys device_policy > "$OUT/policy.txt" 2>/dev/null || true

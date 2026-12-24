@@ -77,6 +77,7 @@ object Rules {
         if (!s.enabled) return false
         if (s.endsAt > 0L) return now < s.endsAt
         if (s.skipDate == todayKey()) return false
+        if (s.exceptions.contains(todayKey())) return false
         val c = Calendar.getInstance()
         c.timeInMillis = now
         if (s.days and Days.bitFor(c.get(Calendar.DAY_OF_WEEK)) == 0) return false

@@ -31,7 +31,12 @@ fun focusRank(totalMin: Int): String = when {
 @Composable
 fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
     var csvMsg by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { Eggs.fire(store, "open_stats") }
+    var blockMsg by remember { mutableStateOf("") }
+    var freezeMsg by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        store.refreshFreezes()
+        Eggs.fire(store, "open_stats")
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -42,7 +47,7 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
         KCard(accent = C.Gold, modifier = Modifier.padding(bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FocusRing(
-                    progress = (store.todayFocusSec.toFloat() / Store.FOCUS_DAY_SEC.toFloat()).coerceIn(0f, 1f),
+                    progress = (store.todayFocusSec.toFloat() / store.dailyGoalSec().toFloat()).coerceIn(0f, 1f),
                     big = store.focusMinutes().toString(),
                     small = "MIN TODAY",
                     accent = C.Emerald,
@@ -51,10 +56,19 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("TODAY FOCUS", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Text(store.focusMinutes().toString() + " / 10 min", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(store.focusMinutes().toString() + " / " + store.dailyGoalMin + " min", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
                     Text("RANK " + focusRank(store.totalFocusMin()) + " · " + store.totalFocusMin() + " min all time", color = C.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("10 min fills the ring and keeps the streak", color = C.Dim, fontSize = 10.sp)
+                    Text("DAILY GOAL", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            RowScroll {
+                for (g in listOf(10, 20, 30, 45, 60)) {
+                    Chip(g.toString() + "m", store.dailyGoalMin == g, onClick = {
+                        store.setDailyGoal(g)
+                        Eggs.fire(store, "daily_goal")
+                    }, accent = C.Cyan)
                 }
             }
         }
@@ -110,6 +124,26 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
             StatTile("BROKEN LOCKS", store.brokenLocks.toString(), "Settings opened in a lock", C.Rose, Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             StatTile("DINO BEST", store.dinoBest.toString(), "block screen run", C.Gold, Modifier.weight(1f))
+        }
+
+        SectionTitle("STREAK FREEZE", store.freezesLeft.toString() + " LEFT THIS MONTH")
+        KCard(accent = C.Frost, modifier = Modifier.padding(bottom = 10.dp)) {
+            Text("FREEZES LEFT " + store.freezesLeft + " / 2", color = C.Frost, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(3.dp))
+            Text("A freeze covers yesterday when it was not a focus day, so your streak stays alive. 2 freezes a month.", color = C.Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(8.dp))
+            PButton("FREEZE YESTERDAY", modifier = Modifier.fillMaxWidth(), bg = C.Frost, fg = C.Ink) {
+                val done = store.useStreakFreeze()
+                freezeMsg = when {
+                    done -> { Eggs.fire(store, "freeze_used"); "YESTERDAY FROZEN · STREAK SAVED" }
+                    store.freezesLeft <= 0 -> "NO FREEZES LEFT THIS MONTH"
+                    else -> "YESTERDAY ALREADY COUNTS"
+                }
+            }
+            if (freezeMsg.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(freezeMsg, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
         }
 
         SectionTitle("LAST 7 DAYS", "MIN FOCUS")
@@ -248,6 +282,15 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
             val path = store.exportCsv()
             csvMsg = if (path.isEmpty()) "CSV EXPORT FAILED" else "CSV EXPORTED · " + path.substringAfterLast("/")
             Eggs.fire(store, "stats_export")
+        }
+        Spacer(Modifier.height(8.dp))
+        if (blockMsg.isNotEmpty()) {
+            Text(blockMsg, color = C.Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        GhostButton("EXPORT BLOCK LOG", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) {
+            val path = store.exportBlockCsv()
+            blockMsg = if (path.isEmpty()) "BLOCK LOG EXPORT FAILED" else "BLOCK LOG EXPORTED · " + path.substringAfterLast("/")
+            Eggs.fire(store, "block_csv")
         }
         Spacer(Modifier.height(8.dp))
         GhostButton("RESET STATS", modifier = Modifier.fillMaxWidth(), fg = C.Danger) {

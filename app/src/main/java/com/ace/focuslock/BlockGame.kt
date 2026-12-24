@@ -163,7 +163,7 @@ fun DinoJump(modifier: Modifier = Modifier, height: Dp = 168.dp) {
             drawLine(C.Ink, Offset(bx, by + bodyH * 0.55f), Offset(bx - bodyW * 0.28f, by + bodyH * 0.30f), strokeWidth = w * 0.012f)
         }
         Text(
-            "SCORE $score   BEST $best",
+            "SCORE $score   BEST $best   LV " + (1 + score / 15),
             color = C.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
         )

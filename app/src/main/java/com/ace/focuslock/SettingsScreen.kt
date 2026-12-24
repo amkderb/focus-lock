@@ -220,7 +220,7 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
 
         SectionTitle("ABOUT")
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
-            Text("FOCUS LOCK v1.2", color = C.Gold, fontFamily = C.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("FOCUS LOCK v1.3", color = C.Gold, fontFamily = C.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("Build " + BuildConfig.GIT_SHA.take(7), color = C.Dim, fontSize = 11.sp)
             Text("Personal app for Ace. Never Google Play.", color = C.Muted, fontSize = 11.sp)
             Spacer(Modifier.height(8.dp))

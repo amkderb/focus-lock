@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumeTick += 1
         if (Perms.a11yOn(this)) Foreground.start(applicationContext)
+        try { FocusWidget.refresh(applicationContext) } catch (t: Throwable) { }
     }
 }
 

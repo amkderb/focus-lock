@@ -145,6 +145,7 @@ object Foreground {
                 if (s.days and Days.bitFor(cand.get(Calendar.DAY_OF_WEEK)) == 0) continue
                 val k = String.format("%04d-%02d-%02d", cand.get(Calendar.YEAR), cand.get(Calendar.MONTH) + 1, cand.get(Calendar.DAY_OF_MONTH))
                 if (s.skipDate == k) continue
+                if (s.exceptions.contains(k)) continue
                 val at = cand.timeInMillis
                 if (at > now && at - now < best) best = at - now
             }

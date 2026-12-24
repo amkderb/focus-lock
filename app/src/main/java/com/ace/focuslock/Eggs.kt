@@ -116,6 +116,15 @@ object Eggs {
         add("dup_sched", "Schedule Copy", "Duplicate a schedule", "Duplicate another")
         add("bg_set", "Block Background", "Change the block background", "Change it again", "Third background")
         add("pause_cooldown", "Cooldown Hit", "Hit the pause cooldown", "Hit it twice")
+        // --- 1.3 additions ---
+        add("daily_goal", "Daily Goal", "Pick a daily focus goal", "Change the daily goal twice")
+        add("deep_work", "Deep Work", "Start a Deep Work session")
+        add("preset_reading", "Reading Preset", "Add the Reading preset")
+        add("preset_gaming", "Gaming Off", "Add the Gaming Off preset")
+        add("exception_set", "Skip Ahead", "Skip the next run of a schedule", "Skip two next runs")
+        add("exception_clear", "Clear Skips", "Clear skipped dates")
+        add("freeze_used", "Streak Freeze", "Freeze yesterday's streak", "Freeze it twice")
+        add("block_csv", "Block Export", "Export the block log")
     }
 
     val all: List<Egg> get() = catalog

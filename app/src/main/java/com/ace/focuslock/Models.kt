@@ -83,7 +83,8 @@ data class Schedule(
     val colorIdx: Int = 0,
     val endsAt: Long = 0L,
     val isSession: Boolean = false,
-    val skipDate: String = ""
+    val skipDate: String = "",
+    val exceptions: List<String> = emptyList()
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -97,6 +98,9 @@ data class Schedule(
         o.put("endsAt", endsAt)
         o.put("session", isSession)
         o.put("skipDate", skipDate)
+        val ex = JSONArray()
+        exceptions.forEach { ex.put(it) }
+        o.put("exceptions", ex)
         val a = JSONArray()
         targets.forEach { a.put(it) }
         o.put("targets", a)
@@ -108,6 +112,9 @@ data class Schedule(
             val t = ArrayList<String>()
             val a = o.optJSONArray("targets") ?: JSONArray()
             for (i in 0 until a.length()) t.add(a.optString(i))
+            val ex = ArrayList<String>()
+            val ea = o.optJSONArray("exceptions") ?: JSONArray()
+            for (i in 0 until ea.length()) ex.add(ea.optString(i))
             return Schedule(
                 id = o.optString("id", UUID.randomUUID().toString()),
                 name = o.optString("name", "Lock"),
@@ -119,7 +126,8 @@ data class Schedule(
                 colorIdx = o.optInt("color", 0),
                 endsAt = o.optLong("endsAt", 0L),
                 isSession = o.optBoolean("session", false),
-                skipDate = o.optString("skipDate", "")
+                skipDate = o.optString("skipDate", ""),
+                exceptions = ex
             )
         }
     }
