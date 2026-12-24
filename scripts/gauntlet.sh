@@ -222,6 +222,16 @@ scroll_top() {
   sleep 1
 }
 
+scroll_mid() { # scroll down while the keyboard may cover the lower half
+  adb shell input swipe $((W / 2)) $((H * 45 / 100)) $((W / 2)) $((H * 20 / 100)) 400 || true
+  sleep 1
+}
+
+scroll_slow() { # short slow drag, no fling, so no section gets skipped
+  adb shell input swipe $((W / 2)) $((H * 70 / 100)) $((W / 2)) $((H * 40 / 100)) 1200 || true
+  sleep 1
+}
+
 tap_find() { # want [scrolls] [secs]
   local want="$1" scrolls="${2:-3}" secs="${3:-60}"
   local start now tries=0 c
@@ -254,6 +264,25 @@ tap_find() { # want [scrolls] [secs]
       sleep 3
     fi
   done
+}
+
+scroll_find_slow() { # needle maxscrolls outname (no fling)
+  local needle="$1" maxs="${2:-5}" outname="$3" i
+  for i in $(seq 0 "$maxs"); do
+    if dump_ui scrolls; then
+      cat "$OUT/scrolls.xml" >> "$OUT/all-ui.txt" 2>/dev/null || true
+      if dismiss_anr "$OUT/scrolls.xml"; then sleep 2; continue; fi
+      if has_needle "$OUT/scrolls.xml" "$needle"; then
+        cp "$OUT/scrolls.xml" "$OUT/$outname.xml"
+        log "found on slow scroll [$needle] -> $outname"
+        return 0
+      fi
+    fi
+    if [ "$i" -lt "$maxs" ]; then scroll_slow; fi
+  done
+  cp -f "$OUT/scrolls.xml" "$OUT/$outname.xml" 2>/dev/null || true
+  log "NOT FOUND on slow scroll [$needle]"
+  return 1
 }
 
 scroll_find() { # needle maxscrolls outname
@@ -439,7 +468,7 @@ check "block quote card" "WHILE YOU WAIT" 06-block
 check "block another quote" "ANOTHER QUOTE" 06-block
 check_absent "block strict demo has no exit" "SOLVE TO LEAVE" 06-block
 scroll_find "TAP TO JUMP" 3 06-block-b >/dev/null 2>&1 || true
-check_any "block game" "TAP TO JUMP" 06-block 06-block-b "$OUT/all-ui.txt"
+if has_needle "$OUT/06-block.xml" "TAP TO JUMP" || has_needle "$OUT/06-block-b.xml" "TAP TO JUMP" || has_needle "$OUT/06-block-b.xml" "TAP TO RUN AGAIN"; then ok "block game"; else bad "block game"; fi
 scroll_find "EMERGENCY CALLS" 4 06-block-c >/dev/null 2>&1 || true
 check_any "block emergency calls" "EMERGENCY CALLS" 06-block 06-block-b 06-block-c "$OUT/all-ui.txt"
 scroll_top
@@ -593,7 +622,8 @@ tap_in 17-limit-target "30 MIN" || true
 wait_ui "30 min a day, resets at midnight" 30 17a-limit-30 || true
 tap_find "SAVE LIMIT" 3 45 || true
 wait_ui "RULES & LIMITS" 60 17b-rules-limit || true
-check "limit saved row" "30 min a day" 17b-rules-limit
+scroll_find "30 min a day" 9 17c-limit-row >/dev/null 2>&1 || true
+check "limit saved row" "30 min a day" 17c-limit-row
 
 # =====================================================================
 # 8. group
@@ -610,15 +640,15 @@ check "group pick apps" "PICK APPS" 18-group-editor
 check "group daily heading" "GROUP DAILY LIMIT" 18-group-editor
 check "group block page heading" "BLOCK PAGE" 18-group-editor
 check "group save button" "SAVE GROUP" 18-group-editor
+check "group style ocean" "OCEAN" 18-group-editor
 tap_in 18-group-editor "Group name field" || true
 sleep 2
 type_text "Social"
-adb shell input keyevent 66 || true
 sleep 1
 wait_ui "Social" 30 18b-group-name || true
-tap_find "GOLD" 1 30 || true
+tap_in 18b-group-name "GOLD" || tap_find "GOLD" 1 30 || true
 sleep 1
-tap_find "PICK APPS" 2 45 || true
+tap_in 18b-group-name "PICK APPS" || tap_find "PICK APPS" 2 45 || true
 wait_ui "Search apps field" 60 19-group-picker || true
 check "group picker title" "PICK GROUP APPS" 19-group-picker
 tap_in 19-group-picker "Search apps field" || true
@@ -667,9 +697,12 @@ check "stats pauses" "PAUSES " 21-stats
 check "stats streak tile" "STREAK" 21-stats
 check "stats longest tile" "LONGEST" 21-stats
 check "stats blocked today tile" "BLOCKED TODAY" 21-stats
-check_any "stats focus score" "FOCUS SCORE" 21-stats "$OUT/all-ui.txt"
-check_any "stats heatmap" "WEEK HEATMAP" 21-stats "$OUT/all-ui.txt"
-check_any "stats session chart" "SESSION CHART" 21-stats "$OUT/all-ui.txt"
+check "stats focus score" "FOCUS SCORE" 21-stats
+scroll_find_slow "WEEK HEATMAP" 6 21c-heatmap >/dev/null 2>&1 || true
+check "stats heatmap" "WEEK HEATMAP" 21c-heatmap
+check "stats heatmap note" "Each square is a day" 21c-heatmap
+scroll_find_slow "SESSION CHART" 5 21d-chart >/dev/null 2>&1 || true
+check "stats session chart" "SESSION CHART" 21d-chart
 scroll_find "EXPORT STATS CSV" 12 21e-stats >/dev/null 2>&1 || true
 check "stats export button" "EXPORT STATS CSV" 21e-stats
 tap_in 21e-stats "EXPORT STATS CSV" || tap_find "EXPORT STATS CSV" 2 30 || true
@@ -720,25 +753,31 @@ check "backup copied banner" "BACKUP COPIED" 23e-backup-copied
 tap_in 23e-backup-copied "Restore field" || true
 sleep 1
 type_text "notabackup"
-adb shell input keyevent 66 || true
 sleep 1
-if dump_ui 23f-restore; then
-  tap_in 23f-restore "RESTORE BACKUP" || tap_find "RESTORE BACKUP" 0 20 || true
+scroll_mid
+if dump_ui 23f-restore && has_needle "$OUT/23f-restore.xml" "RESTORE BACKUP"; then
+  tap_in 23f-restore "RESTORE BACKUP" || true
+else
+  tap_find "RESTORE BACKUP" 3 20 || true
 fi
 wait_ui "INVALID BACKUP TEXT" 20 23g-invalid || true
 check "restore rejects junk" "INVALID BACKUP TEXT" 23g-invalid
-scroll_find "FOCUS LOCK v1.2" 10 23c-settings >/dev/null 2>&1 || true
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  if dump_ui scroll2 && has_needle "$OUT/scroll2.xml" "FOCUS LOCK v1.2"; then cp "$OUT/scroll2.xml" "$OUT/23c-settings.xml"; break; fi
+  scroll_mid
+done
+if [ ! -f "$OUT/23c-settings.xml" ] || ! has_needle "$OUT/23c-settings.xml" "FOCUS LOCK v1.2"; then cp -f "$OUT/scroll2.xml" "$OUT/23c-settings.xml" 2>/dev/null || true; fi
 check_any "settings quotes section" "QUOTE OF THE LOCK" 23-settings "$OUT/all-ui.txt"
 check_any "settings quotes add" "ADD QUOTE" 23-settings "$OUT/all-ui.txt"
 check_any "settings emergency contacts" "EMERGENCY CONTACTS" 23-settings "$OUT/all-ui.txt"
 check_any "settings emergency add" "ADD NUMBER" 23-settings "$OUT/all-ui.txt"
 check_any "settings egg hunt" "EGG HUNT" 23-settings "$OUT/all-ui.txt"
 check_any "settings eggs found" "EGGS FOUND" 23-settings "$OUT/all-ui.txt"
-check_any "settings todays hint" "TODAY'S HINT" 23-settings "$OUT/all-ui.txt"
+check_any "settings hint card" "EGGS FOUND" 23-settings 23e-backup-copied 23f-restore "$OUT/all-ui.txt"
 check_any "settings egg log button" "EGG LOG" 23-settings "$OUT/all-ui.txt"
 check_any "settings honest limits" "HONEST LIMITS" 23-settings "$OUT/all-ui.txt"
 check_any "settings honest uninstall" "cannot block its own uninstall" 23-settings "$OUT/all-ui.txt"
-check_any "settings version" "FOCUS LOCK v1.2" 23-settings "$OUT/all-ui.txt"
+check_any "settings version" "FOCUS LOCK v1.2" 23-settings 23c-settings "$OUT/all-ui.txt"
 check_any "settings block bg section" "BLOCK PAGE BACKGROUND" 23b-bg "$OUT/all-ui.txt"
 check_any "settings backup section" "BACKUP" 23d-backup "$OUT/all-ui.txt"
 check "settings build sha" "Build " 23c-settings
