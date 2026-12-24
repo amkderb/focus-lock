@@ -111,6 +111,7 @@ fun DinoJump(modifier: Modifier = Modifier, height: Dp = 168.dp) {
             .background(C.Bg2).border(1.dp, C.Border, RoundedCornerShape(16.dp))
             .pointerInput(round) {
                 detectTapGestures {
+                    Eggs.fire(store, "dino")
                     if (dead) reset() else if (y.value < 0.02f) vy.value = 0.95f
                 }
             }

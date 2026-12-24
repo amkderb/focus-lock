@@ -4,27 +4,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -55,18 +41,50 @@ fun AppPickerScreen(
     val kb = LocalSoftwareKeyboardController.current
     var query by remember { mutableStateOf("") }
     val selected = remember { mutableStateListOf<String>().also { it.addAll(initial) } }
+    val onboarding = onSkip != null
+
+    LaunchedEffect(Unit) { Eggs.fire(store, "open_picker") }
 
     fun toggleKey(k: String) {
         if (selected.contains(k)) selected.remove(k) else selected.add(k)
+    }
+
+    fun quickPick(words: List<String>) {
+        for (a in Apps.list(ctx)) {
+            val hay = (a.label + " " + a.pkg).lowercase()
+            if (words.any { hay.contains(it) }) {
+                if (!selected.contains(a.pkg)) selected.add(a.pkg)
+            }
+        }
     }
 
     val rows = Apps.search(ctx, query)
 
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
         ScreenHeader(title, onBack = onBack, right = if (multi) "${selected.size} SELECTED" else "")
-        Field(value = query, onChange = { query = it }, label = "Search", desc = "Search apps field")
+        Field(value = query, onChange = {
+            query = it
+            if (it.isNotBlank()) {
+                if (Apps.search(ctx, it).isEmpty()) Eggs.fire(store, "search_empty")
+                else if (it.length >= 3) Eggs.fire(store, "search_hit")
+            }
+        }, label = "Search", desc = "Search apps field")
         Spacer(Modifier.height(8.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+            if (onboarding) {
+                SectionTitle("QUICK PICKS", "ONE TAP")
+                RowScroll {
+                    Chip("SOCIAL", false, onClick = {
+                        quickPick(listOf("instagram", "snapchat", "facebook", "twitter", "tiktok", "telegram", "messenger", "threads", "x.android"))
+                    }, accent = C.Pink)
+                    Chip("VIDEO", false, onClick = {
+                        quickPick(listOf("youtube", "netflix", "twitch", "prime video", "shahid", "tiktok", "anime", "crunchyroll"))
+                    }, accent = C.Rose)
+                    Chip("GAMES", false, onClick = {
+                        quickPick(listOf("game", "clash", "pubg", "freefire", "roblox", "minecraft", "candy", "car", "racing"))
+                    }, accent = C.Violet)
+                }
+            }
             if (allowGroups && store.groups.isNotEmpty()) {
                 SectionTitle("GROUPS")
                 RowScroll {
@@ -136,6 +154,7 @@ fun ScheduleEditor(store: Store, id: String?, onBack: () -> Unit) {
     var endMin by remember { mutableStateOf(existing?.endMin ?: (20 * 60)) }
     var targets by remember { mutableStateOf(existing?.targets?.toList() ?: emptyList<String>()) }
     var colorIdx by remember { mutableStateOf(existing?.colorIdx ?: 0) }
+    var skipToday by remember { mutableStateOf(existing?.skipDate == todayKey()) }
     var picking by remember { mutableStateOf(false) }
 
     if (picking) {
@@ -180,7 +199,7 @@ fun ScheduleEditor(store: Store, id: String?, onBack: () -> Unit) {
         RowScroll {
             Chip("EVERY DAY", days == Days.ALL, onClick = { days = Days.ALL })
             Chip("SUN-THU", days == Days.SCHOOL, onClick = { days = Days.SCHOOL })
-            Chip("WEEKEND", days == (Days.FRI or Days.SAT), onClick = { days = Days.FRI or Days.SAT })
+            Chip("WEEKEND", days == Days.FRI or Days.SAT, onClick = { days = Days.FRI or Days.SAT })
         }
         Spacer(Modifier.height(6.dp))
         SectionTitle("TIME")
@@ -206,7 +225,9 @@ fun ScheduleEditor(store: Store, id: String?, onBack: () -> Unit) {
                 Text("Runs overnight into the next day", color = C.Amber, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        SwitchRow("Skip today", "This schedule stays off for the rest of today", skipToday) { skipToday = it }
+        Spacer(Modifier.height(10.dp))
         SectionTitle("TARGETS", targets.size.toString() + " CHOSEN")
         KCard {
             Text(Rules.describeTargets(store, targets), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -233,9 +254,11 @@ fun ScheduleEditor(store: Store, id: String?, onBack: () -> Unit) {
                     endMin = endMin,
                     targets = targets.toMutableList(),
                     enabled = existing?.enabled ?: true,
-                    colorIdx = colorIdx
+                    colorIdx = colorIdx,
+                    skipDate = if (skipToday) todayKey() else ""
                 )
             )
+            Eggs.fire(store, "sched_saved")
             onBack()
         }
         Spacer(Modifier.height(20.dp))
@@ -300,6 +323,7 @@ fun LimitEditor(store: Store, id: String?, onBack: () -> Unit) {
         PButton("SAVE LIMIT", modifier = Modifier.fillMaxWidth()) {
             if (target.isNotEmpty()) {
                 store.saveLimit(Limit(id = existing?.id ?: newId(), target = target, minutes = minutes, enabled = enabled))
+                Eggs.fire(store, "limit_saved")
                 onBack()
             }
         }
@@ -319,6 +343,7 @@ fun GroupEditor(store: Store, id: String?, onBack: () -> Unit) {
     var members by remember { mutableStateOf(existing?.members?.toList() ?: emptyList<String>()) }
     var limitMin by remember { mutableStateOf(existing?.dailyLimitMin ?: 0) }
     var enabled by remember { mutableStateOf(existing?.enabled ?: true) }
+    var blockStyle by remember { mutableStateOf(existing?.blockStyle ?: 0) }
     var picking by remember { mutableStateOf(false) }
 
     if (picking) {
@@ -379,6 +404,17 @@ fun GroupEditor(store: Store, id: String?, onBack: () -> Unit) {
                 Chip("$m MIN", limitMin == m, onClick = { limitMin = m }, accent = C.Cyan)
             }
         }
+        Spacer(Modifier.height(6.dp))
+        SectionTitle("BLOCK PAGE", C.styleName(blockStyle))
+        RowScroll {
+            val styles = listOf("SYSTEM", "MONARCH", "SHADOW", "CRIMSON")
+            for (i in styles.indices) {
+                Chip(styles[i], blockStyle == i, onClick = {
+                    blockStyle = i
+                    Eggs.fire(store, "style_set")
+                }, accent = C.styleColor(i))
+            }
+        }
         SwitchRow("Enabled", "Count this group", enabled) { enabled = it }
         Spacer(Modifier.height(12.dp))
         PButton("SAVE GROUP", modifier = Modifier.fillMaxWidth()) {
@@ -389,9 +425,11 @@ fun GroupEditor(store: Store, id: String?, onBack: () -> Unit) {
                     colorIdx = colorIdx,
                     members = members.toMutableList(),
                     dailyLimitMin = limitMin,
-                    enabled = enabled
+                    enabled = enabled,
+                    blockStyle = blockStyle
                 )
             )
+            Eggs.fire(store, "group_saved")
             onBack()
         }
         Spacer(Modifier.height(20.dp))

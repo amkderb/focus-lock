@@ -1,23 +1,12 @@
 package com.ace.focuslock
 
 import android.content.Context
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -86,10 +75,11 @@ fun OnboardingFlow(store: Store, resumeTick: Int, onDone: () -> Unit) {
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(24.dp))
-                LockGlyph(96.dp, color = C.Gold, body = C.Emerald)
+                Text("[ SYSTEM ONBOARDING · 1 / 3 ]", color = C.Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(14.dp))
-                Text("FOCUS LOCK", color = C.Gold, fontFamily = C.Serif, fontWeight = FontWeight.Bold, fontSize = 36.sp, letterSpacing = 2.sp)
+                LockGlyph(96.dp, color = C.Gold, body = C.Emerald, modifier = Modifier.clickable { Eggs.fire(store, "tap_logo") })
+                Spacer(Modifier.height(14.dp))
+                Text("FOCUS LOCK", color = C.Gold, fontFamily = C.Serif, fontWeight = FontWeight.Bold, fontSize = 36.sp, letterSpacing = 2.sp, modifier = Modifier.clickable { Eggs.fire(store, "tap_title") })
                 Text("Pick the apps. Lock the time. Get your life back.", color = C.Mint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(20.dp))
                 KCard(accent = C.Gold.copy(alpha = 0.5f)) {
@@ -123,6 +113,7 @@ fun OnboardingFlow(store: Store, resumeTick: Int, onDone: () -> Unit) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)
             ) {
+                Text("[ SYSTEM ONBOARDING · 2 / 3 ]", color = C.Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 ScreenHeader("PERMISSIONS")
                 Text(
                     "Focus Lock needs a few switches on. Tap OPEN on each, flip it on, then come back here.",
@@ -140,6 +131,32 @@ fun OnboardingFlow(store: Store, resumeTick: Int, onDone: () -> Unit) {
                 Spacer(Modifier.height(20.dp))
             }
         }
+        "done" -> {
+            val locked = store.groups.firstOrNull()?.members?.size ?: 0
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(10.dp))
+                Text("[ SYSTEM ONBOARDING · 3 / 3 ]", color = C.Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Spacer(Modifier.height(6.dp))
+                LockGlyph(72.dp)
+                Spacer(Modifier.height(8.dp))
+                Text("YOU ARE SET", color = C.Gold, fontFamily = C.Serif, fontWeight = FontWeight.Bold, fontSize = 28.sp, letterSpacing = 1.5.sp)
+                Spacer(Modifier.height(12.dp))
+                KCard(accent = C.Gold.copy(alpha = 0.5f)) {
+                    Text("•  " + locked + " app" + (if (locked == 1) "" else "s") + " picked for locking", color = C.Text, fontSize = 12.sp, modifier = Modifier.padding(vertical = 3.dp))
+                    Text("•  Study (16:00 - 18:00) and Sleep (22:00 - 06:00) are on", color = C.Text, fontSize = 12.sp, modifier = Modifier.padding(vertical = 3.dp))
+                    Text("•  Strict mode is ON: a running lock cannot be stopped", color = C.Text, fontSize = 12.sp, modifier = Modifier.padding(vertical = 3.dp))
+                    Text("•  Rules and Settings sit behind a math gate", color = C.Text, fontSize = 12.sp, modifier = Modifier.padding(vertical = 3.dp))
+                    Text("•  More presets (Prayer, Work) are one tap away in Rules", color = C.Text, fontSize = 12.sp, modifier = Modifier.padding(vertical = 3.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+                PButton("ENTER FOCUS LOCK", modifier = Modifier.fillMaxWidth()) { onDone() }
+                Spacer(Modifier.height(10.dp))
+                Text("You can change every app, schedule and limit later in Rules.", color = C.Dim, fontSize = 10.sp, textAlign = TextAlign.Center)
+            }
+        }
         else -> AppPickerScreen(
             title = "PICK YOUR DISTRACTIONS",
             multi = true,
@@ -149,7 +166,7 @@ fun OnboardingFlow(store: Store, resumeTick: Int, onDone: () -> Unit) {
             onBack = null,
             onSkip = {
                 store.setOnboarded(true)
-                onDone()
+                stage = "done"
             }
         ) { list ->
             val g = store.groups.firstOrNull()
@@ -159,7 +176,7 @@ fun OnboardingFlow(store: Store, resumeTick: Int, onDone: () -> Unit) {
                 store.saveGroup(g.copy(members = members))
             }
             store.setOnboarded(true)
-            onDone()
+            stage = "done"
         }
     }
 }

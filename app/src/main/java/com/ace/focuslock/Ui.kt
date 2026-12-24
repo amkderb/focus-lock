@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -58,8 +58,23 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun KCard(modifier: Modifier = Modifier, accent: Color = C.Border, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().background(C.Card, RoundedCornerShape(18.dp))
-            .border(1.dp, accent, RoundedCornerShape(18.dp)).padding(14.dp),
+        modifier
+            .drawWithContent {
+                drawContent()
+                val l = 12.dp.toPx()
+                val w = 2.dp.toPx()
+                val col = accent.copy(alpha = 0.9f)
+                drawLine(col, Offset(0f, 0f), Offset(l, 0f), w, StrokeCap.Square)
+                drawLine(col, Offset(0f, 0f), Offset(0f, l), w, StrokeCap.Square)
+                drawLine(col, Offset(size.width, 0f), Offset(size.width - l, 0f), w, StrokeCap.Square)
+                drawLine(col, Offset(size.width, 0f), Offset(size.width, l), w, StrokeCap.Square)
+                drawLine(col, Offset(0f, size.height), Offset(l, size.height), w, StrokeCap.Square)
+                drawLine(col, Offset(0f, size.height), Offset(0f, size.height - l), w, StrokeCap.Square)
+                drawLine(col, Offset(size.width, size.height), Offset(size.width - l, size.height), w, StrokeCap.Square)
+                drawLine(col, Offset(size.width, size.height), Offset(size.width, size.height - l), w, StrokeCap.Square)
+            }
+            .background(C.Card, RoundedCornerShape(14.dp))
+            .border(1.dp, accent, RoundedCornerShape(14.dp)).padding(14.dp),
         content = content
     )
 }
@@ -79,7 +94,7 @@ fun SectionTitle(text: String, right: String = "") {
 fun PButton(text: String, modifier: Modifier = Modifier, bg: Color = C.Emerald, fg: Color = C.Ink, onClick: () -> Unit) {
     val brush: Brush = if (bg == C.Emerald) Brush.horizontalGradient(listOf(C.Emerald, C.Mint)) else SolidColor(bg)
     Box(
-        modifier.clip(RoundedCornerShape(14.dp)).background(brush).clickable { onClick() }
+        modifier.clip(RoundedCornerShape(12.dp)).background(brush).clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -90,8 +105,8 @@ fun PButton(text: String, modifier: Modifier = Modifier, bg: Color = C.Emerald, 
 @Composable
 fun GhostButton(text: String, modifier: Modifier = Modifier, fg: Color = C.Text, onClick: () -> Unit) {
     Box(
-        modifier.clip(RoundedCornerShape(14.dp)).background(C.Card2)
-            .border(1.dp, C.Border, RoundedCornerShape(14.dp)).clickable { onClick() }
+        modifier.clip(RoundedCornerShape(12.dp)).background(C.Card2)
+            .border(1.dp, C.Border, RoundedCornerShape(12.dp)).clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -200,7 +215,7 @@ fun Field(
 }
 
 @Composable
-fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, right: String = "", onRight: (() -> Unit)? = null) {
+fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, right: String = "", onRight: (() -> Unit)? = null, onTitleTap: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             Box(
@@ -214,7 +229,9 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, right: String = ""
         }
         Text(
             title, color = C.Gold, fontWeight = FontWeight.Bold, fontSize = 19.sp,
-            letterSpacing = 1.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+            letterSpacing = 1.sp,
+            modifier = Modifier.weight(1f).let { m -> if (onTitleTap != null) m.clickable { onTitleTap() } else m },
+            maxLines = 1, overflow = TextOverflow.Ellipsis
         )
         if (right.isNotEmpty()) {
             Box(
@@ -231,13 +248,23 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, right: String = ""
 @Composable
 fun StatTile(label: String, value: String, sub: String, accent: Color = C.Mint, modifier: Modifier = Modifier) {
     Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(C.Card)
-            .border(1.dp, C.Border, RoundedCornerShape(16.dp)).padding(12.dp)
+        modifier.clip(RoundedCornerShape(14.dp)).background(C.Card)
+            .border(1.dp, C.Border, RoundedCornerShape(14.dp)).padding(12.dp)
     ) {
         Text(label, color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Spacer(Modifier.height(4.dp))
         Text(value, color = accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         if (sub.isNotEmpty()) Text(sub, color = C.Dim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun ProgressBar(frac: Float, color: Color = C.Mint, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(C.Card2)) {
+        Box(
+            Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(10.dp).clip(RoundedCornerShape(5.dp))
+                .background(Brush.horizontalGradient(listOf(color, C.Gold)))
+        )
     }
 }
 
@@ -284,8 +311,8 @@ fun FocusRing(progress: Float, big: String, small: String, accent: Color = C.Min
 }
 
 @Composable
-fun LockGlyph(size: Dp = 34.dp, color: Color = C.Gold, body: Color = C.Emerald) {
-    Canvas(Modifier.size(size)) {
+fun LockGlyph(size: Dp = 34.dp, color: Color = C.Gold, body: Color = C.Emerald, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
         drawRoundRect(

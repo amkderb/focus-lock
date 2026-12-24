@@ -1,22 +1,10 @@
 package com.ace.focuslock
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,22 +19,27 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
     val perm = rememberPermState(resumeTick)
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var pickMin by remember { mutableStateOf(25) }
+    var warnPause by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        Eggs.fire(store, "open_home")
+        Eggs.timeCheck(store)
         while (true) {
             now = System.currentTimeMillis()
+            store.checkExpiredSessions(now)
             delay(1000)
         }
     }
     val session = store.activeSession(now)
     val active = Rules.activeSchedules(store, now)
     val nextSec = remember(now / 5000) { Foreground.secondsToNextWindow(store, now) }
+    val summary = store.lastSummary
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 14.dp)
     ) {
-        ScreenHeader("FOCUS LOCK", right = "v1.0")
+        ScreenHeader("FOCUS LOCK", right = "v1.1", onTitleTap = { Eggs.fire(store, "tap_title") })
 
         if (!perm.ready) {
             KCard(accent = C.Amber, modifier = Modifier.padding(bottom = 10.dp)) {
@@ -56,6 +49,30 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
                     "${perm.count()}/4 permissions on. Open Settings and turn on Accessibility and Draw over other apps so Focus Lock can block apps.",
                     color = C.Muted, fontSize = 11.sp
                 )
+            }
+        }
+
+        if (warnPause) {
+            KCard(accent = C.Rose, modifier = Modifier.padding(bottom = 10.dp)) {
+                Text("[WARNING] PAUSE EVERYTHING?", color = C.Rose, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Pausing turns off every schedule, limit and session until you turn Focus Lock back on. Pauses so far: " + store.pauseCount + ".",
+                    color = C.Muted, fontSize = 11.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    GhostButton("KEEP IT ON", modifier = Modifier.weight(1f), fg = C.Mint) { warnPause = false }
+                    Spacer(Modifier.width(8.dp))
+                    PButton("PAUSE ANYWAY", modifier = Modifier.weight(1f), bg = C.Rose, fg = C.Text) {
+                        warnPause = false
+                        Eggs.fire(store, "pause")
+                        gated {
+                            Eggs.fire(store, "master_toggle")
+                            store.setMaster(false)
+                        }
+                    }
+                }
             }
         }
 
@@ -73,7 +90,37 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
                 }
                 Spacer(Modifier.width(8.dp))
                 Toggle(store.masterOn) { want ->
-                    if (want) store.setMaster(true) else gated { store.setMaster(false) }
+                    if (want) {
+                        Eggs.fire(store, "master_toggle")
+                        store.setMaster(true)
+                    } else {
+                        warnPause = true
+                    }
+                }
+            }
+        }
+
+        if (summary != null) {
+            KCard(accent = if (summary.completed) C.Gold else C.Amber, modifier = Modifier.padding(bottom = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (summary.completed) "SESSION COMPLETE" else "SESSION ENDED",
+                            color = if (summary.completed) C.Gold else C.Amber,
+                            fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            summary.minutes.toString() + " MIN · " + summary.blocked + " BLOCKED",
+                            color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            (if (summary.completed) "Finished " else "Stopped ") + clockLabel(summary.endedAt) + " · streak " + store.streak,
+                            color = C.Muted, fontSize = 11.sp
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    SmallBtn("CLEAR", C.Muted) { store.clearSummary() }
                 }
             }
         }
@@ -94,7 +141,10 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
                     Pill("STRICT MODE - CANNOT BE STOPPED", C.Rose)
                 } else {
                     GhostButton("END SESSION", modifier = Modifier.fillMaxWidth(), fg = C.Danger) {
-                        gated { store.endSession() }
+                        gated {
+                            Eggs.fire(store, "session_end")
+                            store.endSession()
+                        }
                     }
                 }
             }
@@ -141,7 +191,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
             }
         }
 
-        SectionTitle("FOCUS SESSION", "${Rules.describeTargets(store, store.allTargets())}")
+        SectionTitle("FOCUS SESSION", Rules.describeTargets(store, store.allTargets()))
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
             Text("Start a lock right now on your distraction apps", color = C.Muted, fontSize = 11.sp)
             Spacer(Modifier.height(8.dp))
@@ -152,6 +202,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
             }
             Spacer(Modifier.height(4.dp))
             PButton("START SESSION", modifier = Modifier.fillMaxWidth()) {
+                Eggs.fire(store, "session_start")
                 store.startSession(pickMin)
             }
             Spacer(Modifier.height(6.dp))
@@ -159,6 +210,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
         }
 
         GhostButton("TRY A BLOCK SCREEN", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
+            Eggs.fire(store, "block_demo")
             Foreground.showDemo(ctx)
         }
         Spacer(Modifier.height(18.dp))

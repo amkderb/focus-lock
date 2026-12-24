@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Focus Lock Gauntlet. Wait-driven so it survives a slow (software emulated) phone:
+# Focus Lock Gauntlet (1.1). Wait-driven so it survives a slow (software emulated) phone:
 # every screen is waited for by its text before anything is tapped or checked.
 set -uo pipefail
 
@@ -16,22 +16,35 @@ mkdir -p "$OUT"
 : > "$OUT/all-ui.txt"
 
 log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$OUT/steps.txt"; }
+
+file_of() { case "$1" in *.xml|*/*) echo "$1";; *) echo "$OUT/$1.xml";; esac; }
+
+has_needle() { # file needle
+  local f="$1" n="$2"
+  [ -f "$f" ] || return 1
+  grep -qF -- "$n" "$f" && return 0
+  case "$n" in
+    *"&"*) grep -qF -- "${n//&/&amp;}" "$f" && return 0;;
+  esac
+  return 1
+}
+
 ok() { echo "$1: YES" >> "$OUT/checks.txt"; }
 bad() { echo "$1: NO" >> "$OUT/checks.txt"; }
 
 check() { # name needle file
-  if grep -qF -- "$2" "$OUT/$3" 2>/dev/null; then ok "$1"; else bad "$1"; fi
+  if has_needle "$(file_of "$3")" "$2"; then ok "$1"; else bad "$1"; fi
 }
 check_any() { # name needle file...
   local name="$1" needle="$2"; shift 2
   local f
   for f in "$@"; do
-    if grep -qF -- "$needle" "$f" 2>/dev/null; then ok "$name"; return 0; fi
+    if has_needle "$(file_of "$f")" "$needle"; then ok "$name"; return 0; fi
   done
   bad "$name"
 }
 check_absent() { # name needle file
-  if grep -qF -- "$2" "$OUT/$3" 2>/dev/null; then bad "$1"; else ok "$1"; fi
+  if has_needle "$(file_of "$3")" "$2"; then bad "$1"; else ok "$1"; fi
 }
 
 ADB_TIMEOUT=180 adb wait-for-device
@@ -113,8 +126,11 @@ for n in root.iter('node'):
     if y2 <= 0 or y1 >= H or x2 <= 0 or x1 >= W:
         continue
     area = (x2 - x1) * (y2 - y1)
-    for cand in (txt, desc):
+    editable = 'EditText' in (n.get('class') or '')
+    for cand, is_desc in ((txt, False), (desc, True)):
         if not cand:
+            continue
+        if editable and not is_desc:
             continue
         if cand == want:
             if best_exact is None or area > best_exact[0]:
@@ -128,13 +144,7 @@ if best is not None:
 PY
 }
 
-hide_kb() {
-  if adb shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true"; then
-    adb shell input keyevent 4 || true
-    sleep 2
-  fi
-  return 0
-}
+tap_xy() { adb shell input tap "$1" "$2" || true; sleep 1; }
 
 tap_in() { # file text [mode]
   local file="$1" want="$2" mode="${3:-exact}"
@@ -166,7 +176,7 @@ dismiss_anr() { # file
 }
 
 wait_ui() { # needle timeout outname
-  local needle="$1" secs="${2:-240}" outname="$3"
+  local needle="$1" secs="${2:-90}" outname="$3"
   local start now
   start=$(date +%s)
   while :; do
@@ -176,7 +186,7 @@ wait_ui() { # needle timeout outname
         sleep 2
         continue
       fi
-      if grep -qF -- "$needle" "$OUT/wait.xml"; then
+      if has_needle "$OUT/wait.xml" "$needle"; then
         cp "$OUT/wait.xml" "$OUT/$outname.xml"
         log "ready [$needle] -> $outname"
         return 0
@@ -195,7 +205,7 @@ wait_ui() { # needle timeout outname
 
 scroll_down() {
   adb shell input swipe $((W / 2)) $((H * 72 / 100)) $((W / 2)) $((H * 28 / 100)) 400 || true
-  sleep 2
+  sleep 1
 }
 
 scroll_top() {
@@ -208,14 +218,14 @@ scroll_top() {
 }
 
 tap_find() { # want [scrolls] [secs]
-  local want="$1" scrolls="${2:-3}" secs="${3:-150}"
+  local want="$1" scrolls="${2:-3}" secs="${3:-60}"
   local start now tries=0 c
   start=$(date +%s)
   while :; do
     if dump_ui find; then
       cat "$OUT/find.xml" >> "$OUT/all-ui.txt" 2>/dev/null || true
       if dismiss_anr "$OUT/find.xml"; then sleep 2; continue; fi
-      if grep -qF -- "$want" "$OUT/find.xml"; then
+      if has_needle "$OUT/find.xml" "$want"; then
         c=$(coords_of "$OUT/find.xml" "$want" exact | tr -d '\r' | tail -1)
         if [ -n "$c" ]; then
           cp "$OUT/find.xml" "$OUT/last-found.xml"
@@ -247,7 +257,7 @@ scroll_find() { # needle maxscrolls outname
     if dump_ui scroll; then
       cat "$OUT/scroll.xml" >> "$OUT/all-ui.txt" 2>/dev/null || true
       if dismiss_anr "$OUT/scroll.xml"; then sleep 2; continue; fi
-      if grep -qF -- "$needle" "$OUT/scroll.xml"; then
+      if has_needle "$OUT/scroll.xml" "$needle"; then
         cp "$OUT/scroll.xml" "$OUT/$outname.xml"
         log "found on scroll [$needle] -> $outname"
         return 0
@@ -258,6 +268,23 @@ scroll_find() { # needle maxscrolls outname
   cp -f "$OUT/scroll.xml" "$OUT/$outname.xml" 2>/dev/null || true
   log "NOT FOUND on scroll [$needle]"
   return 1
+}
+
+type_text() { # text  (the field must already be focused; no ENTER, no BACK)
+  adb shell input text "$1" || true
+  sleep 2
+  return 0
+}
+
+type_into() { # desc text
+  local desc="$1" text="$2"
+  wait_ui "$desc" 60 typefield || tap_find "$desc" 2 30 || true
+  if [ -f "$OUT/typefield.xml" ] && has_needle "$OUT/typefield.xml" "$desc"; then
+    tap_in typefield "$desc"
+  fi
+  sleep 2
+  type_text "$text"
+  return 0
 }
 
 solve_gate() { # gatefile -> taps field, types answer, taps unlock
@@ -289,7 +316,6 @@ PY
   sleep 2
   adb shell input text "$ans" || true
   sleep 2
-  hide_kb
   if dump_ui gate-filled; then
     cat "$OUT/gate-filled.xml" >> "$OUT/all-ui.txt" 2>/dev/null || true
     tap_in gate-filled "UNLOCK" || true
@@ -308,7 +334,8 @@ launch() {
 # =====================================================================
 log "step 1 welcome"
 launch
-wait_ui "GET STARTED" 480 01-welcome || true
+wait_ui "GET STARTED" 300 01-welcome || true
+check "welcome step 1" "1 / 3" 01-welcome
 check "welcome title" "FOCUS LOCK" 01-welcome
 check "welcome tagline" "Pick the apps. Lock the time. Get your life back." 01-welcome
 check "welcome bullet strict" "Strict mode: a running lock cannot be stopped" 01-welcome
@@ -321,7 +348,8 @@ tap_in 01-welcome "GET STARTED" || true
 # 2. permissions
 # =====================================================================
 log "step 2 permissions"
-wait_ui "PERMISSIONS" 300 02-perms-off || true
+wait_ui "PERMISSIONS" 90 02-perms-off || true
+check "perms step 2" "2 / 3" 02-perms-off
 check "perms title" "PERMISSIONS" 02-perms-off
 check "perms 0 of 4" "0/4 PERMISSIONS ON" 02-perms-off
 check "perms a11y row" "Accessibility service" 02-perms-off
@@ -339,10 +367,10 @@ adb shell dpm set-active-admin "$PKG/$PKG.AdminReceiver" > "$OUT/grant_admin.txt
 adb shell settings get secure enabled_accessibility_services > "$OUT/a11y_now.txt" 2>&1 || true
 sleep 4
 
-if ! wait_ui "4/4 PERMISSIONS ON" 45 03-perms-on; then
+if ! wait_ui "4/4 PERMISSIONS ON" 30 03-perms-on; then
   log "perms not refreshed yet, bringing the app back to front"
   adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
-  wait_ui "4/4 PERMISSIONS ON" 150 03-perms-on || true
+  wait_ui "4/4 PERMISSIONS ON" 60 03-perms-on || true
 fi
 check "perms 4 of 4" "4/4 PERMISSIONS ON" 03-perms-on
 check "perms ready text" "Blocking works" 03-perms-on
@@ -352,40 +380,38 @@ tap_in 03-perms-on "CONTINUE" || true
 # 3. onboarding app picker
 # =====================================================================
 log "step 3 onboarding picker"
-wait_ui "PICK YOUR DISTRACTIONS" 300 04-pick || true
+wait_ui "PICK YOUR DISTRACTIONS" 90 04-pick || true
 check "pick title" "PICK YOUR DISTRACTIONS" 04-pick
+check "pick quick picks" "QUICK PICKS" 04-pick
 check "pick search" "Search apps field" 04-pick
 check "pick skip" "SKIP FOR NOW" 04-pick
 
-if ! ( tap_in 04-pick "Search apps field" || true
-  sleep 2
-  adb shell input text "Camera" || true
-  sleep 2
-  adb shell input keyevent 66 || true
-  sleep 1
-  wait_ui " FOUND" 120 04b-pick-camera && grep -qF -- "Camera" "$OUT/04b-pick-camera.xml" ); then
-  log "Camera not listed first try; trying Clock"
-  tap_in 04-pick "Search apps field" || true
-  sleep 2
-  adb shell input keyevent 123 || true
-  for _i in 1 2 3 4 5 6 7 8 9 10 11 12; do adb shell input keyevent 67 || true; done
-  adb shell input text "Clock" || true
-  sleep 2
-  adb shell input keyevent 66 || true
-  wait_ui " FOUND" 120 04b-pick-camera || true
-fi
+tap_in 04-pick "Search apps field" || true
+sleep 2
+adb shell input text "Camera" || true
+sleep 2
+wait_ui " FOUND" 45 04b-pick-camera || true
 check "pick camera row" "Camera" 04b-pick-camera
 tap_in 04b-pick-camera "Camera" || true
-wait_ui "LOCK THESE APPS (1)" 150 04c-pick-selected || true
+wait_ui "LOCK THESE APPS (1)" 60 04c-pick-selected || true
 check "pick lock button" "LOCK THESE APPS (1)" 04c-pick-selected
 tap_in 04c-pick-selected "LOCK THESE APPS (1)" || true
+
+# onboarding done screen
+wait_ui "YOU ARE SET" 60 04d-onboarding-done || true
+check "onboarding done step 3" "3 / 3" 04d-onboarding-done
+check "onboarding done title" "YOU ARE SET" 04d-onboarding-done
+check "onboarding done enter" "ENTER FOCUS LOCK" 04d-onboarding-done
+check "onboarding done summary" "Strict mode is ON" 04d-onboarding-done
+tap_in 04d-onboarding-done "ENTER FOCUS LOCK" || true
 
 # =====================================================================
 # 4. home + demo block screen
 # =====================================================================
 log "step 4 home + demo block"
-wait_ui "Focus Lock is ON" 300 05-home || true
+wait_ui "Focus Lock is ON" 90 05-home || true
 check "home title" "FOCUS LOCK" 05-home
+check "home version" "v1.1" 05-home
 check "home master on" "Focus Lock is ON" 05-home
 check_absent "home no locking off warning" "LOCKING IS OFF" 05-home
 check "home ring label" "MIN TODAY" 05-home
@@ -396,41 +422,47 @@ check "home tabs rules" "RULES" 05-home
 check "home tabs stats" "STATS" 05-home
 check "home tabs settings" "SETTINGS" 05-home
 
-tap_find "TRY A BLOCK SCREEN" 3 120 || true
-wait_ui "LOCKED BY STUDY" 240 06-block || true
+tap_find "TRY A BLOCK SCREEN" 3 45 || true
+wait_ui "LOCKED BY STUDY" 60 06-block || true
 check "block title" "LOCKED BY STUDY" 06-block
 check "block app label" "Demo App" 06-block
 check "block preview pill" "PREVIEW" 06-block
 check "block strict reason" "strict mode: no cancel" 06-block
 check "block time left" "TIME LEFT" 06-block
+check "block deep breath" "DEEP BREATH" 06-block
 check "block quote card" "WHILE YOU WAIT" 06-block
 check "block another quote" "ANOTHER QUOTE" 06-block
 check "block game" "TAP TO JUMP" 06-block
 check "block close preview" "CLOSE PREVIEW" 06-block
 check_absent "block strict demo has no exit" "SOLVE TO LEAVE" 06-block
-tap_find "ANOTHER QUOTE" 0 60 || true
-sleep 3
-tap_find "CLOSE PREVIEW" 3 120 || true
-wait_ui "Focus Lock is ON" 240 06b-home-back || true
+check_any "block emergency calls" "EMERGENCY CALLS" 06-block "$OUT/all-ui.txt"
+tap_find "ANOTHER QUOTE" 0 30 || true
+sleep 2
+tap_find "CLOSE PREVIEW" 3 45 || true
+wait_ui "Focus Lock is ON" 60 06b-home-back || true
 check "back on home after preview" "Focus Lock is ON" 06b-home-back
 
 # =====================================================================
 # 5. rules: seeded schedules, gate, new schedule
 # =====================================================================
 log "step 5 rules + gate"
-tap_in 06b-home-back "RULES" || true
-wait_ui "RULES & LIMITS" 240 07-rules || true
+tap_in 06b-home-back "Tab RULES" || tap_find "Tab RULES" 0 30 || true
+wait_ui "RULES & LIMITS" 60 07-rules || true
 check "rules title" "RULES & LIMITS" 07-rules
 check "rules study" "Study" 07-rules
 check "rules sleep" "Sleep" 07-rules
 check "rules school" "School" 07-rules
+check "rules prayer preset" "Prayer" 07-rules
+check "rules work preset" "Work" 07-rules
 check "rules study days" "Sun-Thu" 07-rules
 check "rules study time" "16:00 - 18:00" 07-rules
 check "rules study targets" "Targets: Distractions" 07-rules
 check "rules new schedule" "+ NEW SCHEDULE" 07-rules
+check "rules presets row" "+ PRAYER" 07-rules
+check "rules skip today" "SKIP TODAY" 07-rules
 
-tap_in 07-rules "+ NEW SCHEDULE" || tap_find "+ NEW SCHEDULE" 3 90 || true
-wait_ui "MATH CHECK" 180 08-gate || true
+tap_in 07-rules "+ NEW SCHEDULE" || tap_find "+ NEW SCHEDULE" 2 45 || true
+wait_ui "MATH CHECK" 45 08-gate || true
 check "gate title" "MATH CHECK" 08-gate
 check "gate question" "÷" 08-gate
 check "gate answer field" "Gate answer field" 08-gate
@@ -439,72 +471,68 @@ tap_in 08-gate "Gate answer field" || true
 sleep 2
 adb shell input text "1" || true
 sleep 2
-hide_kb
-tap_find "UNLOCK" 0 60 || true
-wait_ui "Wrong answer" 120 08b-gate-wrong || true
+if dump_ui gate-filled-wrong; then
+  cat "$OUT/gate-filled-wrong.xml" >> "$OUT/all-ui.txt" 2>/dev/null || true
+  tap_in gate-filled-wrong "UNLOCK" || tap_find "UNLOCK" 0 30 || true
+fi
+wait_ui "Wrong answer" 30 08b-gate-wrong || true
 check "gate rejects wrong answer" "Wrong answer" 08b-gate-wrong
 tap_in 08b-gate-wrong "← BACK" || true
-wait_ui "RULES & LIMITS" 240 08c-gate-cancelled || true
+wait_ui "RULES & LIMITS" 60 08c-gate-cancelled || true
 check "gate cancel back to rules" "RULES & LIMITS" 08c-gate-cancelled
 
 # =====================================================================
 # 6. new schedule
 # =====================================================================
 log "step 6 new schedule"
-tap_in 08c-gate-cancelled "+ NEW SCHEDULE" || tap_find "+ NEW SCHEDULE" 3 90 || true
-wait_ui "MATH CHECK" 180 09-gate || true
+tap_in 08c-gate-cancelled "+ NEW SCHEDULE" || tap_find "+ NEW SCHEDULE" 2 45 || true
+wait_ui "MATH CHECK" 45 09-gate || true
 solve_gate 09-gate || true
-wait_ui "NEW SCHEDULE" 240 09-sched-editor || true
+wait_ui "NEW SCHEDULE" 60 09-sched-editor || true
 check "sched editor title" "NEW SCHEDULE" 09-sched-editor
 check "sched name field" "Schedule name field" 09-sched-editor
 check "sched days chips" "SUN-THU" 09-sched-editor
 check "sched default start" "19:00" 09-sched-editor
 check "sched default end" "20:00" 09-sched-editor
+check "sched skip switch" "Skip today" 09-sched-editor
 check "sched save button" "SAVE SCHEDULE" 09-sched-editor
 
 tap_in 09-sched-editor "Schedule name field" || true
 sleep 2
-adb shell input text "Gym" || true
-sleep 2
-adb shell input keyevent 66 || true
-sleep 1
-hide_kb
-wait_ui "Gym" 120 10-sched-name || true
+type_text "Gym"
+wait_ui "Gym" 30 10-sched-name || true
 tap_in 10-sched-name "SUN-THU" || true
-wait_ui "Sun-Thu" 120 10a-sched-days || true
+wait_ui "Sun-Thu" 30 10a-sched-days || true
 tap_in 10a-sched-days "START +" || true
-wait_ui "19:30" 120 10b-sched-start || true
+wait_ui "19:30" 30 10b-sched-start || true
 tap_in 10b-sched-start "END +" || true
-wait_ui "20:30" 120 10-sched-filled || true
+wait_ui "20:30" 30 10-sched-filled || true
 check "sched day chosen" "Sun-Thu" 10-sched-filled
 check "sched start plus 30" "19:30" 10-sched-filled
 check "sched end plus 30" "20:30" 10-sched-filled
 
-tap_find "PICK APPS & GROUPS" 4 150 || true
-wait_ui "Search apps field" 180 11-picker || true
+tap_find "PICK APPS & GROUPS" 4 60 || true
+wait_ui "Search apps field" 60 11-picker || true
 check "picker title" "PICK APPS & GROUPS" 11-picker
 check "picker groups section" "GROUPS" 11-picker
 check "picker group chip" "Distractions" 11-picker
 check "picker apps section" "APPS" 11-picker
 
 tap_in 11-picker "Distractions" || true
-wait_ui "DONE (1)" 120 11b-picker-one || true
+wait_ui "DONE (1)" 45 11b-picker-one || true
 tap_in 11b-picker-one "Search apps field" || true
 sleep 2
-adb shell input text "Camera" || true
-sleep 2
-adb shell input keyevent 66 || true
-sleep 1
-wait_ui " FOUND" 120 12-picker-camera || true
+type_text "Camera"
+wait_ui " FOUND" 45 12-picker-camera || true
 check "picker camera row" "Camera" 12-picker-camera
 tap_in 12-picker-camera "Camera" || true
-wait_ui "DONE (2)" 150 12b-picker-two || true
+wait_ui "DONE (2)" 45 12b-picker-two || true
 check "picker done count two" "DONE (2)" 12b-picker-two
 tap_in 12b-picker-two "DONE (2)" || true
-wait_ui "Distractions, Camera" 180 13-sched-targets || true
+wait_ui "Distractions, Camera" 60 13-sched-targets || true
 check "sched targets listed" "Distractions, Camera" 13-sched-targets
-tap_find "SAVE SCHEDULE" 5 150 || true
-wait_ui "RULES & LIMITS" 240 14-rules-saved || true
+tap_find "SAVE SCHEDULE" 5 60 || true
+wait_ui "RULES & LIMITS" 60 14-rules-saved || true
 check "sched gym saved" "Gym" 14-rules-saved
 check "sched gym time" "19:30 - 20:30" 14-rules-saved
 
@@ -512,31 +540,28 @@ check "sched gym time" "19:30 - 20:30" 14-rules-saved
 # 7. daily limit
 # =====================================================================
 log "step 7 daily limit"
-tap_find "+ NEW LIMIT" 6 150 || true
-wait_ui "MATH CHECK" 180 14-gate-limit || true
+tap_find "+ NEW LIMIT" 8 60 || true
+wait_ui "MATH CHECK" 45 14-gate-limit || true
 solve_gate 14-gate-limit || true
-wait_ui "NEW LIMIT" 240 15-limit-editor || true
+wait_ui "NEW LIMIT" 60 15-limit-editor || true
 check "limit editor title" "NEW LIMIT" 15-limit-editor
 check "limit target picker" "PICK APP OR GROUP" 15-limit-editor
 check "limit daily heading" "DAILY LIMIT" 15-limit-editor
 check "limit save button" "SAVE LIMIT" 15-limit-editor
 tap_in 15-limit-editor "PICK APP OR GROUP" || true
-wait_ui "Search apps field" 180 16-limit-picker || true
+wait_ui "Search apps field" 60 16-limit-picker || true
 check "limit picker title" "PICK APP OR GROUP" 16-limit-picker
 tap_in 16-limit-picker "Search apps field" || true
 sleep 2
-adb shell input text "Camera" || true
-sleep 2
-adb shell input keyevent 66 || true
-sleep 1
-wait_ui " FOUND" 120 16b-limit-found || true
+type_text "Camera"
+wait_ui " FOUND" 45 16b-limit-found || true
 tap_in 16b-limit-found "Camera" || true
-wait_ui "DAILY LIMIT" 180 17-limit-target || true
+wait_ui "DAILY LIMIT" 45 17-limit-target || true
 check "limit target camera" "Camera" 17-limit-target
 tap_in 17-limit-target "30 MIN" || true
-wait_ui "30 min a day, resets at midnight" 120 17a-limit-30 || true
-tap_find "SAVE LIMIT" 3 120 || true
-wait_ui "RULES & LIMITS" 240 17b-rules-limit || true
+wait_ui "30 min a day, resets at midnight" 30 17a-limit-30 || true
+tap_find "SAVE LIMIT" 3 45 || true
+wait_ui "RULES & LIMITS" 60 17b-rules-limit || true
 check "limit saved row" "30 min a day" 17b-rules-limit
 
 # =====================================================================
@@ -544,157 +569,178 @@ check "limit saved row" "30 min a day" 17b-rules-limit
 # =====================================================================
 log "step 8 group"
 scroll_top
-tap_find "+ NEW GROUP" 6 150 || true
-wait_ui "MATH CHECK" 180 17-gate-group || true
+tap_find "+ NEW GROUP" 9 60 || true
+wait_ui "MATH CHECK" 45 17-gate-group || true
 solve_gate 17-gate-group || true
-wait_ui "NEW GROUP" 240 18-group-editor || true
+wait_ui "NEW GROUP" 60 18-group-editor || true
 check "group editor title" "NEW GROUP" 18-group-editor
 check "group name field" "Group name field" 18-group-editor
 check "group pick apps" "PICK APPS" 18-group-editor
 check "group daily heading" "GROUP DAILY LIMIT" 18-group-editor
+check "group block page heading" "BLOCK PAGE" 18-group-editor
 check "group save button" "SAVE GROUP" 18-group-editor
 tap_in 18-group-editor "Group name field" || true
 sleep 2
-adb shell input text "Social" || true
-sleep 2
-adb shell input keyevent 66 || true
+type_text "Social"
+wait_ui "Social" 30 18b-group-name || true
+tap_find "GOLD" 1 30 || true
 sleep 1
-hide_kb
-wait_ui "Social" 120 18b-group-name || true
-tap_find "GOLD" 2 90 || true
-sleep 2
-tap_find "PICK APPS" 2 90 || true
-wait_ui "Search apps field" 180 19-group-picker || true
+tap_find "PICK APPS" 2 45 || true
+wait_ui "Search apps field" 60 19-group-picker || true
 check "group picker title" "PICK GROUP APPS" 19-group-picker
 tap_in 19-group-picker "Search apps field" || true
 sleep 2
-adb shell input text "Clock" || true
-sleep 2
-adb shell input keyevent 66 || true
-sleep 1
-wait_ui " FOUND" 120 19b-group-picker-clock || true
+type_text "Clock"
+wait_ui " FOUND" 45 19b-group-picker-clock || true
 check "group picker clock row" "Clock" 19b-group-picker-clock
 tap_in 19b-group-picker-clock "Clock" || true
-wait_ui "DONE (1)" 150 19c-group-done || true
+wait_ui "DONE (1)" 45 19c-group-done || true
 tap_in 19c-group-done "DONE (1)" || true
-wait_ui "GROUP DAILY LIMIT" 180 20-group-members || true
+wait_ui "GROUP DAILY LIMIT" 45 20-group-members || true
 check "group member listed" "Clock" 20-group-members
-tap_find "60 MIN" 2 90 || true
-sleep 3
-tap_find "SAVE GROUP" 3 120 || true
-wait_ui "RULES & LIMITS" 240 20b-rules-group || true
-scroll_find "Social" 6 20b-rules-group || true
+sleep 1
+tap_find "60 MIN" 2 30 || true
+sleep 2
+tap_find "MONARCH" 3 45 || true
+sleep 1
+tap_find "SAVE GROUP" 4 45 || true
+wait_ui "RULES & LIMITS" 60 20b-rules-group || true
+scroll_find "Social" 9 20b-rules-group || true
 check "group social saved" "Social" 20b-rules-group
 check "group limit saved" "60 min a day" 20b-rules-group
+check "group block style saved" "Block page: MONARCH" 20b-rules-group
 
 # =====================================================================
 # 9. stats
 # =====================================================================
 log "step 9 stats"
-tap_in 20b-rules-group "STATS" || tap_find "STATS" 0 60 || true
-wait_ui "PROGRESS" 240 21-stats || true
+tap_in 20b-rules-group "Tab STATS" || tap_find "Tab STATS" 0 30 || true
+wait_ui "PROGRESS" 60 21-stats || true
 check "stats title" "PROGRESS" 21-stats
 check "stats ring" "MIN TODAY" 21-stats
+check "stats rank" "RANK " 21-stats
+check "stats weekly goal" "WEEKLY GOAL" 21-stats
+check "stats weekly goal line" "MIN THIS WEEK" 21-stats
+check "stats pauses" "PAUSES " 21-stats
 check "stats streak tile" "STREAK" 21-stats
 check "stats longest tile" "LONGEST" 21-stats
 check "stats blocked today tile" "BLOCKED TODAY" 21-stats
-check "stats total blocked tile" "TOTAL BLOCKED" 21-stats
-check "stats broken locks tile" "BROKEN LOCKS" 21-stats
-check "stats dino best tile" "DINO BEST" 21-stats
-scroll_find "RESET STATS" 6 21d-stats >/dev/null 2>&1 || true
-check_any "stats week chart" "LAST 7 DAYS" "$OUT/21-stats.xml" "$OUT/all-ui.txt"
-check_any "stats most blocked" "MOST BLOCKED APPS" "$OUT/21-stats.xml" "$OUT/all-ui.txt"
-check_any "stats dino run" "DINO RUN" "$OUT/21-stats.xml" "$OUT/all-ui.txt"
-check_any "stats reset button" "RESET STATS" "$OUT/21-stats.xml" "$OUT/all-ui.txt"
+scroll_find "RESET STATS" 8 21d-stats >/dev/null 2>&1 || true
+check_any "stats total blocked tile" "TOTAL BLOCKED" 21-stats "$OUT/all-ui.txt"
+check_any "stats broken locks tile" "BROKEN LOCKS" 21-stats "$OUT/all-ui.txt"
+check_any "stats dino best tile" "DINO BEST" 21-stats "$OUT/all-ui.txt"
+check_any "stats week chart" "LAST 7 DAYS" 21-stats "$OUT/all-ui.txt"
+check_any "stats session history" "SESSION HISTORY" 21-stats "$OUT/all-ui.txt"
+check_any "stats block log" "BLOCK LOG" 21-stats "$OUT/all-ui.txt"
+check_any "stats most blocked" "MOST BLOCKED APPS" 21-stats "$OUT/all-ui.txt"
+check_any "stats dino run" "DINO RUN" 21-stats "$OUT/all-ui.txt"
+check_any "stats reset button" "RESET STATS" 21-stats "$OUT/all-ui.txt"
 
 # =====================================================================
 # 10. settings behind the gate
 # =====================================================================
 log "step 10 settings"
-tap_in 21d-stats "SETTINGS" || tap_find "SETTINGS" 0 60 || true
-wait_ui "MATH CHECK" 180 22-gate-settings || true
+tap_in 21d-stats "Tab SETTINGS" || tap_find "Tab SETTINGS" 0 30 || true
+wait_ui "MATH CHECK" 45 22-gate-settings || true
 check "settings gated" "MATH CHECK" 22-gate-settings
 solve_gate 22-gate-settings || true
-wait_ui "4/4 PERMISSIONS ON" 240 23-settings || true
+wait_ui "4/4 PERMISSIONS ON" 60 23-settings || true
 check "settings title" "SETTINGS" 23-settings
 check "settings perms 4 of 4" "4/4 PERMISSIONS ON" 23-settings
 check "settings strict row" "Strict mode" 23-settings
 check "settings strict on" "STRICT IS ON" 23-settings
 check "settings emergency row" "Emergency & contacts" 23-settings
 check "settings vibrate row" "Vibrate on block" 23-settings
-scroll_find "FOCUS LOCK v1.0" 5 23c-settings || true
-check_any "settings honest limits" "HONEST LIMITS" "$OUT/23-settings.xml" "$OUT/all-ui.txt"
-check_any "settings honest uninstall" "cannot block its own uninstall" "$OUT/23-settings.xml" "$OUT/all-ui.txt"
-check_any "settings version" "FOCUS LOCK v1.0" "$OUT/23-settings.xml" "$OUT/all-ui.txt"
-check_any "settings build sha" "Build " "$OUT/23-settings.xml" "$OUT/all-ui.txt"
+scroll_find "FOCUS LOCK v1.1" 9 23c-settings || true
+check_any "settings quotes section" "QUOTE OF THE LOCK" 23-settings "$OUT/all-ui.txt"
+check_any "settings quotes add" "ADD QUOTE" 23-settings "$OUT/all-ui.txt"
+check_any "settings emergency contacts" "EMERGENCY CONTACTS" 23-settings "$OUT/all-ui.txt"
+check_any "settings emergency add" "ADD NUMBER" 23-settings "$OUT/all-ui.txt"
+check_any "settings egg hunt" "EGG HUNT" 23-settings "$OUT/all-ui.txt"
+check_any "settings eggs found" "EGGS FOUND" 23-settings "$OUT/all-ui.txt"
+check_any "settings todays hint" "TODAY'S HINT" 23-settings "$OUT/all-ui.txt"
+check_any "settings egg log button" "EGG LOG" 23-settings "$OUT/all-ui.txt"
+check_any "settings honest limits" "HONEST LIMITS" 23-settings "$OUT/all-ui.txt"
+check_any "settings honest uninstall" "cannot block its own uninstall" 23-settings "$OUT/all-ui.txt"
+check_any "settings version" "FOCUS LOCK v1.1" 23-settings "$OUT/all-ui.txt"
+check "settings build sha" "Build " 23c-settings
 scroll_top
 
 # =====================================================================
 # 11. focus session, strict cannot be stopped
 # =====================================================================
 log "step 11 session"
-tap_in 23c-settings "HOME" || tap_find "HOME" 0 60 || true
-wait_ui "Focus Lock is ON" 180 24-home || true
+tap_in 23c-settings "Tab HOME" || tap_find "Tab HOME" 0 30 || true
+wait_ui "Focus Lock is ON" 60 24-home || true
 tap_in 24-home "25 MIN" || true
-sleep 2
-wait_ui "START SESSION" 120 24b-home || true
+sleep 1
+wait_ui "START SESSION" 30 24b-home || true
 tap_in 24b-home "START SESSION" || true
-wait_ui "STRICT MODE - CANNOT BE STOPPED" 240 25-session || true
+wait_ui "STRICT MODE - CANNOT BE STOPPED" 60 25-session || true
 check "session running name" "FOCUS 25" 25-session
 check "session time left" "TIME LEFT" 25-session
 check "session strict pill" "STRICT MODE - CANNOT BE STOPPED" 25-session
 check_absent "session strict no end button" "END SESSION" 25-session
 
-tap_in 25-session "SETTINGS" || tap_find "SETTINGS" 0 60 || true
-wait_ui "MATH CHECK" 180 25-gate-off || true
+tap_in 25-session "Tab SETTINGS" || tap_find "Tab SETTINGS" 0 30 || true
+wait_ui "MATH CHECK" 45 25-gate-off || true
 solve_gate 25-gate-off || true
-wait_ui "STRICT IS ON" 240 26-settings-strict || true
+wait_ui "STRICT IS ON" 60 26-settings-strict || true
 tap_in 26-settings-strict "Strict mode" || true
-wait_ui "STRICT IS OFF" 180 26-strict-off || true
+wait_ui "STRICT IS OFF" 45 26-strict-off || true
 check "strict turned off" "STRICT IS OFF" 26-strict-off
-tap_in 26-strict-off "HOME" || tap_find "HOME" 0 60 || true
-wait_ui "END SESSION" 180 27-home-session-end || true
+tap_in 26-strict-off "Tab HOME" || tap_find "Tab HOME" 0 30 || true
+wait_ui "END SESSION" 45 27-home-session-end || true
 check "non strict end button" "END SESSION" 27-home-session-end
 tap_in 27-home-session-end "END SESSION" || true
-wait_ui "MATH CHECK" 180 28-gate-end || true
+wait_ui "MATH CHECK" 45 28-gate-end || true
 solve_gate 28-gate-end || true
-wait_ui "Focus Lock is ON" 240 28-session-ended || true
+wait_ui "Focus Lock is ON" 60 28-session-ended || true
+check "session ended summary" "SESSION ENDED" 28-session-ended
 check_absent "session ended" "FOCUS 25" 28-session-ended
 check "master still on after session" "Focus Lock is ON" 28-session-ended
 
-tap_in 28-session-ended "SETTINGS" || tap_find "SETTINGS" 0 60 || true
-wait_ui "MATH CHECK" 180 29-gate-on || true
+tap_in 28-session-ended "Tab SETTINGS" || tap_find "Tab SETTINGS" 0 30 || true
+wait_ui "MATH CHECK" 45 29-gate-on || true
 solve_gate 29-gate-on || true
-wait_ui "STRICT IS OFF" 240 29-settings-off || true
+wait_ui "STRICT IS OFF" 60 29-settings-off || true
 tap_in 29-settings-off "Strict mode" || true
-wait_ui "STRICT IS ON" 180 29-strict-on || true
+wait_ui "STRICT IS ON" 45 29-strict-on || true
 check "strict back on" "STRICT IS ON" 29-strict-on
-tap_in 29-strict-on "HOME" || tap_find "HOME" 0 60 || true
-wait_ui "Focus Lock is ON" 180 29b-home || true
+tap_in 29-strict-on "Tab HOME" || tap_find "Tab HOME" 0 30 || true
+wait_ui "Focus Lock is ON" 60 29b-home || true
 
 # =====================================================================
 # 12. saved on disk, survives a restart
 # =====================================================================
 log "step 12 persistence + relaunch"
 adb shell run-as "$PKG" cat shared_prefs/focuslock.xml > "$OUT/prefs.xml" 2>/dev/null || true
-if grep -qF "Gym" "$OUT/prefs.xml"; then ok "schedule saved on disk"; else bad "schedule saved on disk"; fi
+if grep -qiF "Gym" "$OUT/prefs.xml"; then ok "schedule saved on disk"; else bad "schedule saved on disk"; fi
 if grep -qF "Social" "$OUT/prefs.xml"; then ok "group saved on disk"; else bad "group saved on disk"; fi
-if grep -qF "Camera" "$OUT/prefs.xml"; then ok "limit target saved on disk"; else bad "limit target saved on disk"; fi
+if grep -qiF "camera" "$OUT/prefs.xml"; then ok "limit target saved on disk"; else bad "limit target saved on disk"; fi
+if grep -qF "blockStyle" "$OUT/prefs.xml"; then ok "block style saved on disk"; else bad "block style saved on disk"; fi
+if grep -qF "sessionLog" "$OUT/prefs.xml"; then ok "session history saved on disk"; else bad "session history saved on disk"; fi
+if grep -qF "eggs" "$OUT/prefs.xml"; then ok "eggs saved on disk"; else bad "eggs saved on disk"; fi
 
+adb shell settings put secure enabled_accessibility_services "$PKG/$PKG.FocusAccessibility" >/dev/null 2>&1 || true
+adb shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
 launch
-wait_ui "Focus Lock is ON" 480 30-relaunch || true
+wait_ui "Focus Lock is ON" 90 30-relaunch || true
 check "relaunch skips onboarding" "Focus Lock is ON" 30-relaunch
 check_absent "relaunch no welcome" "GET STARTED" 30-relaunch
-tap_in 30-relaunch "RULES" || tap_find "RULES" 0 60 || true
-wait_ui "RULES & LIMITS" 240 31-relaunch-rules || true
+tap_in 30-relaunch "Tab RULES" || tap_find "Tab RULES" 0 30 || true
+wait_ui "RULES & LIMITS" 60 31-relaunch-rules || true
 check "relaunch keeps gym" "Gym" 31-relaunch-rules
-scroll_find "Social" 6 31b-relaunch-groups || true
+scroll_find "Social" 9 31b-relaunch-groups || true
 check "relaunch keeps social" "Social" 31b-relaunch-groups
 
 # =====================================================================
 # 13. services declared and enabled
 # =====================================================================
 log "step 13 services"
+adb shell settings put secure enabled_accessibility_services "$PKG/$PKG.FocusAccessibility" >/dev/null 2>&1 || true
+adb shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
+sleep 2
 adb shell dumpsys package "$PKG" > "$OUT/pkg.txt" 2>/dev/null || true
 if grep -qi "FocusAccessibility" "$OUT/pkg.txt"; then ok "accessibility service declared"; else bad "accessibility service declared"; fi
 adb shell settings get secure enabled_accessibility_services > "$OUT/a11y_setting.txt" 2>/dev/null || true

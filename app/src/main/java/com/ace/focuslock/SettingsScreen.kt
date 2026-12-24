@@ -1,15 +1,14 @@
 package com.ace.focuslock
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -20,11 +19,23 @@ import androidx.compose.ui.unit.sp
 fun SettingsScreen(store: Store, resumeTick: Int) {
     val ctx = LocalContext.current
     val perm = rememberPermState(resumeTick)
+    var showEggs by remember { mutableStateOf(false) }
+    var newQuote by remember { mutableStateOf("") }
+    var emName by remember { mutableStateOf("") }
+    var emNum by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) { Eggs.fire(store, "open_settings") }
+
+    if (showEggs) {
+        EggLogScreen(store) { showEggs = false }
+        return
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 14.dp)
     ) {
-        ScreenHeader("SETTINGS", right = "${perm.count()}/4 ON")
+        ScreenHeader("SETTINGS", right = "${perm.count()}/4 ON", onTitleTap = { Eggs.fire(store, "tap_title") })
 
         SectionTitle("PERMISSIONS")
         PermsCard(perm, ctx)
@@ -35,7 +46,10 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
                 "Strict mode",
                 "A running lock cannot be stopped: no cancel, no timer, no bypass",
                 store.strict
-            ) { store.setStrict(it) }
+            ) {
+                store.setStrict(it)
+                Eggs.fire(store, "strict_toggle")
+            }
             Text(
                 if (store.strict) "STRICT IS ON" else "STRICT IS OFF",
                 color = if (store.strict) C.Rose else C.Amber, fontSize = 11.sp, fontWeight = FontWeight.Bold
@@ -47,6 +61,90 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
             SwitchRow("Focus Lock master", "OFF pauses every schedule, limit and session", store.masterOn) { store.setMaster(it) }
             SwitchRow("Emergency & contacts", "Dialer, emergency calls and contacts stay open", store.allowCalls) { store.setAllowCalls(it) }
             SwitchRow("Vibrate on block", "Buzz and show a quote when an app is blocked", store.blockNotify) { store.setBlockNotify(it) }
+        }
+
+        SectionTitle("QUOTES", Quotes.all(store).size.toString() + " TOTAL")
+        KCard(modifier = Modifier.padding(bottom = 10.dp)) {
+            Text("QUOTE OF THE LOCK", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(3.dp))
+            Text(Quotes.current(store), color = C.Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Field(value = newQuote, onChange = { newQuote = it }, label = "New quote", desc = "New quote field")
+            Spacer(Modifier.height(6.dp))
+            PButton("ADD QUOTE", modifier = Modifier.fillMaxWidth()) {
+                if (newQuote.isNotBlank()) {
+                    store.addQuote(newQuote)
+                    newQuote = ""
+                    Eggs.fire(store, "quote_add")
+                }
+            }
+            if (store.customQuotes.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("YOUR QUOTES", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                for ((i, q) in store.customQuotes.toList().withIndex()) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(q, color = C.Text, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(6.dp))
+                        SmallBtn("REMOVE", C.Danger) {
+                            store.removeQuote(i)
+                            Eggs.fire(store, "quote_del")
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionTitle("EMERGENCY CONTACTS", store.emergencyContacts.size.toString() + " SAVED")
+        KCard(modifier = Modifier.padding(bottom = 10.dp)) {
+            Text("These numbers sit on the block screen. The dialer is never blocked.", color = C.Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            for ((i, c) in store.emergencyContacts.toList().withIndex()) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(c.number, color = C.Muted, fontSize = 11.sp)
+                    }
+                    SmallBtn("DIAL", C.Mint) {
+                        try {
+                            ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + c.number)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (t: Throwable) {
+                            // no dialer here
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    SmallBtn("REMOVE", C.Danger) {
+                        store.removeEmergency(i)
+                        Eggs.fire(store, "emerg_del")
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Field(value = emName, onChange = { emName = it }, label = "Name", desc = "Emergency name field")
+            Spacer(Modifier.height(6.dp))
+            Field(value = emNum, onChange = { emNum = it }, label = "Number", desc = "Emergency number field", numeric = true)
+            Spacer(Modifier.height(6.dp))
+            GhostButton("ADD NUMBER", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
+                if (emNum.isNotBlank()) {
+                    store.addEmergency(emName, emNum)
+                    emName = ""
+                    emNum = ""
+                    Eggs.fire(store, "emerg_add")
+                }
+            }
+        }
+
+        SectionTitle("EGG HUNT", "FOUND " + Eggs.foundCount(store) + "/" + Eggs.total)
+        KCard(accent = C.Gold.copy(alpha = 0.5f), modifier = Modifier.padding(bottom = 10.dp)) {
+            Text("EGGS FOUND " + Eggs.foundCount(store) + " / " + Eggs.total, color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text("TODAY'S HINT", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text(
+                Eggs.dailyHint(store),
+                color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().clickable { Eggs.fire(store, "egg_hint") }.padding(vertical = 4.dp)
+            )
+            Spacer(Modifier.height(6.dp))
+            GhostButton("EGG LOG", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { showEggs = true }
         }
 
         SectionTitle("HONEST LIMITS")
@@ -71,11 +169,11 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
 
         SectionTitle("ABOUT")
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
-            Text("FOCUS LOCK v1.0", color = C.Gold, fontFamily = C.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("FOCUS LOCK v1.1", color = C.Gold, fontFamily = C.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("Build " + BuildConfig.GIT_SHA.take(7), color = C.Dim, fontSize = 11.sp)
             Text("Personal app for Ace. Never Google Play.", color = C.Muted, fontSize = 11.sp)
             Spacer(Modifier.height(8.dp))
-            Text("Quote of the lock: " + Quotes.current(store), color = C.Cyan, fontSize = 11.sp)
+            Text("SYSTEM theme · hidden eggs are waiting in places you have not tapped yet.", color = C.Muted, fontSize = 10.sp)
         }
         Spacer(Modifier.height(20.dp))
     }

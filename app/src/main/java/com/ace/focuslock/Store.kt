@@ -38,6 +38,11 @@ class Store private constructor(private val app: Context) {
     val schedules = mutableStateListOf<Schedule>()
     val limits = mutableStateListOf<Limit>()
     val groups = mutableStateListOf<Group>()
+    val customQuotes = mutableStateListOf<String>()
+    val emergencyContacts = mutableStateListOf<EmergencyContact>()
+    val sessionLog = mutableStateListOf<SessionRecord>()
+    val blockLog = mutableStateListOf<BlockAttempt>()
+    val eggsFound = mutableStateMapOf<String, Long>()
 
     var onboarded by mutableStateOf(false)
     var strict by mutableStateOf(true)
@@ -45,6 +50,10 @@ class Store private constructor(private val app: Context) {
     var allowCalls by mutableStateOf(true)
     var blockNotify by mutableStateOf(true)
     var quoteIdx by mutableStateOf(0)
+    var weeklyGoalMin by mutableStateOf(120)
+    var pauseCount by mutableStateOf(0)
+    var lastPauseAt by mutableStateOf(0L)
+    var lastSummary by mutableStateOf<SessionSummary?>(null)
 
     var todayFocusSec by mutableStateOf(0)
     var focusDayKey by mutableStateOf(todayKey())
@@ -62,7 +71,15 @@ class Store private constructor(private val app: Context) {
     private var focusDirty = 0
 
     init {
+        defaultEmergencies()
         load()
+    }
+
+    private fun defaultEmergencies() {
+        emergencyContacts.clear()
+        emergencyContacts.add(EmergencyContact("Police", "122"))
+        emergencyContacts.add(EmergencyContact("Ambulance", "123"))
+        emergencyContacts.add(EmergencyContact("Fire", "180"))
     }
 
     // ---------- loading and saving ----------
@@ -86,6 +103,9 @@ class Store private constructor(private val app: Context) {
             brokenLocks = o.optInt("broken", 0)
             dinoBest = o.optInt("dinoBest", 0)
             longest = o.optInt("longest", 0)
+            weeklyGoalMin = o.optInt("weeklyGoal", 120)
+            pauseCount = o.optInt("pauses", 0)
+            lastPauseAt = o.optLong("lastPause", 0L)
 
             val sch = o.optJSONArray("schedules") ?: JSONArray()
             for (i in 0 until sch.length()) schedules.add(Schedule.from(sch.getJSONObject(i)))
@@ -93,6 +113,31 @@ class Store private constructor(private val app: Context) {
             for (i in 0 until lim.length()) limits.add(Limit.from(lim.getJSONObject(i)))
             val grp = o.optJSONArray("groups") ?: JSONArray()
             for (i in 0 until grp.length()) groups.add(Group.from(grp.getJSONObject(i)))
+
+            customQuotes.clear()
+            val cq = o.optJSONArray("customQuotes") ?: JSONArray()
+            for (i in 0 until cq.length()) customQuotes.add(cq.optString(i))
+
+            val em = o.optJSONArray("emergency")
+            if (em != null) {
+                emergencyContacts.clear()
+                for (i in 0 until em.length()) emergencyContacts.add(EmergencyContact.from(em.getJSONObject(i)))
+            }
+
+            val sl = o.optJSONArray("sessionLog") ?: JSONArray()
+            for (i in 0 until sl.length()) sessionLog.add(SessionRecord.from(sl.getJSONObject(i)))
+            val bl = o.optJSONArray("blockLog") ?: JSONArray()
+            for (i in 0 until bl.length()) blockLog.add(BlockAttempt.from(bl.getJSONObject(i)))
+
+            val eggs = o.optJSONObject("eggs") ?: JSONObject()
+            val eit = eggs.keys()
+            while (eit.hasNext()) {
+                val k = eit.next()
+                eggsFound[k] = eggs.optLong(k, 0L)
+            }
+
+            val sum = o.optJSONObject("lastSummary")
+            if (sum != null) lastSummary = SessionSummary.from(sum)
 
             val days = o.optJSONObject("days") ?: JSONObject()
             val dit = days.keys()
@@ -110,7 +155,7 @@ class Store private constructor(private val app: Context) {
             blockedDayKey = o.optString("blockedDay", todayKey())
             todayFocusSec = focusDays[focusDayKey] ?: 0
             blockedToday = 0
-            pruneSessions()
+            finalizeExpired(System.currentTimeMillis())
             recomputeStreak()
         } catch (t: Throwable) {
             seed()
@@ -126,7 +171,18 @@ class Store private constructor(private val app: Context) {
         schedules.add(Schedule(id = newId(), name = "Study", days = Days.SCHOOL, startMin = 16 * 60, endMin = 18 * 60, targets = arrayListOf(distract), enabled = true, colorIdx = 0))
         schedules.add(Schedule(id = newId(), name = "Sleep", days = Days.ALL, startMin = 22 * 60, endMin = 6 * 60, targets = arrayListOf(distract), enabled = true, colorIdx = 3))
         schedules.add(Schedule(id = newId(), name = "School", days = Days.SCHOOL, startMin = 8 * 60, endMin = 14 * 60, targets = ArrayList(), enabled = false, colorIdx = 5))
+        schedules.add(Schedule(id = newId(), name = "Prayer", days = Days.ALL, startMin = 13 * 60, endMin = 13 * 60 + 30, targets = arrayListOf(distract), enabled = false, colorIdx = 1))
+        schedules.add(Schedule(id = newId(), name = "Work", days = Days.SCHOOL, startMin = 9 * 60, endMin = 17 * 60, targets = arrayListOf(distract), enabled = false, colorIdx = 2))
         limits.clear()
+        customQuotes.clear()
+        sessionLog.clear()
+        blockLog.clear()
+        eggsFound.clear()
+        lastSummary = null
+        weeklyGoalMin = 120
+        pauseCount = 0
+        lastPauseAt = 0L
+        defaultEmergencies()
     }
 
     fun persist() {
@@ -141,6 +197,9 @@ class Store private constructor(private val app: Context) {
         o.put("broken", brokenLocks)
         o.put("dinoBest", dinoBest)
         o.put("longest", longest)
+        o.put("weeklyGoal", weeklyGoalMin)
+        o.put("pauses", pauseCount)
+        o.put("lastPause", lastPauseAt)
         o.put("focusDay", focusDayKey)
         o.put("blockedDay", blockedDayKey)
         val sch = JSONArray()
@@ -152,6 +211,22 @@ class Store private constructor(private val app: Context) {
         val grp = JSONArray()
         for (g in groups) grp.put(g.toJson())
         o.put("groups", grp)
+        val cq = JSONArray()
+        for (q in customQuotes) cq.put(q)
+        o.put("customQuotes", cq)
+        val em = JSONArray()
+        for (e in emergencyContacts) em.put(e.toJson())
+        o.put("emergency", em)
+        val sl = JSONArray()
+        for (r in sessionLog.takeLast(40)) sl.put(r.toJson())
+        o.put("sessionLog", sl)
+        val bl = JSONArray()
+        for (b in blockLog.takeLast(60)) bl.put(b.toJson())
+        o.put("blockLog", bl)
+        val eggs = JSONObject()
+        for ((k, v) in eggsFound) eggs.put(k, v)
+        o.put("eggs", eggs)
+        lastSummary?.let { o.put("lastSummary", it.toJson()) }
         val days = JSONObject()
         for ((k, v) in focusDays) days.put(k, v)
         o.put("days", days)
@@ -176,6 +251,10 @@ class Store private constructor(private val app: Context) {
     }
 
     fun setMaster(v: Boolean) {
+        if (!v && masterOn) {
+            pauseCount += 1
+            lastPauseAt = System.currentTimeMillis()
+        }
         masterOn = v
         persist()
     }
@@ -212,6 +291,28 @@ class Store private constructor(private val app: Context) {
         }
     }
 
+    fun toggleSkipToday(id: String) {
+        val i = schedules.indexOfFirst { it.id == id }
+        if (i >= 0) {
+            val s = schedules[i]
+            val today = todayKey()
+            schedules[i] = s.copy(skipDate = if (s.skipDate == today) "" else today)
+            persist()
+        }
+    }
+
+    fun addPreset(kind: String) {
+        val gid = groups.firstOrNull()?.id
+        val distract = if (gid != null) arrayListOf("grp:$gid") else ArrayList()
+        val s = when (kind) {
+            "prayer" -> Schedule(id = newId(), name = "Prayer", days = Days.ALL, startMin = 13 * 60, endMin = 13 * 60 + 30, targets = distract, enabled = true, colorIdx = 1)
+            "work" -> Schedule(id = newId(), name = "Work", days = Days.SCHOOL, startMin = 9 * 60, endMin = 17 * 60, targets = distract, enabled = true, colorIdx = 2)
+            else -> Schedule(id = newId(), name = "Evening", days = Days.ALL, startMin = 20 * 60, endMin = 22 * 60, targets = distract, enabled = true, colorIdx = 3)
+        }
+        schedules.add(s)
+        persist()
+    }
+
     fun saveLimit(l: Limit) {
         val i = limits.indexOfFirst { it.id == l.id }
         if (i >= 0) limits[i] = l else limits.add(l)
@@ -238,6 +339,16 @@ class Store private constructor(private val app: Context) {
         persist()
     }
 
+    fun moveGroup(id: String, dir: Int) {
+        val i = groups.indexOfFirst { it.id == id }
+        val j = i + dir
+        if (i < 0 || j < 0 || j >= groups.size) return
+        val a = groups[i]
+        groups[i] = groups[j]
+        groups[j] = a
+        persist()
+    }
+
     fun deleteGroup(id: String) {
         groups.removeAll { it.id == id }
         val drop = "grp:$id"
@@ -250,6 +361,40 @@ class Store private constructor(private val app: Context) {
     }
 
     fun group(id: String): Group? = groups.firstOrNull { it.id == id }
+
+    fun addQuote(q: String) {
+        val t = q.trim()
+        if (t.isEmpty()) return
+        customQuotes.add(t)
+        persist()
+    }
+
+    fun removeQuote(i: Int) {
+        if (i in customQuotes.indices) {
+            customQuotes.removeAt(i)
+            persist()
+        }
+    }
+
+    fun addEmergency(name: String, number: String) {
+        val n = name.trim().ifEmpty { "Contact" }
+        val num = number.trim()
+        if (num.isEmpty()) return
+        emergencyContacts.add(EmergencyContact(n, num))
+        persist()
+    }
+
+    fun removeEmergency(i: Int) {
+        if (i in emergencyContacts.indices) {
+            emergencyContacts.removeAt(i)
+            persist()
+        }
+    }
+
+    fun setWeeklyGoal(min: Int) {
+        weeklyGoalMin = min.coerceIn(30, 1200)
+        persist()
+    }
 
     fun targetLabel(target: String): String {
         if (target.startsWith("grp:")) return group(target.removePrefix("grp:"))?.name ?: "Deleted group"
@@ -278,19 +423,52 @@ class Store private constructor(private val app: Context) {
             targets = ArrayList(t), enabled = true, colorIdx = 1, endsAt = now + minutes * 60000L, isSession = true
         )
         schedules.add(s)
+        sessionLog.add(SessionRecord(id = s.id, name = s.name, minutes = minutes, startedAt = now, endedAt = 0L, strict = strict, completed = false, blocked = totalBlocked))
         persist()
     }
 
     fun activeSession(now: Long): Schedule? = schedules.firstOrNull { it.isSession && it.endsAt > now }
 
     fun endSession() {
+        val now = System.currentTimeMillis()
+        val s = schedules.firstOrNull { it.isSession }
+        if (s != null) finishSession(s, now, false)
         schedules.removeAll { it.isSession }
         persist()
     }
 
-    private fun pruneSessions() {
-        val now = System.currentTimeMillis()
+    private fun finishSession(s: Schedule, endAt: Long, completed: Boolean) {
+        val i = sessionLog.indexOfLast { it.id == s.id }
+        val base = if (i >= 0) sessionLog[i].blocked else totalBlocked
+        val blocks = (totalBlocked - base).coerceAtLeast(0)
+        val mins = ((endAt - (sessionLog.getOrNull(i)?.startedAt ?: (endAt - s.endsAt + System.currentTimeMillis()))) / 60000L).toInt().coerceAtLeast(0)
+        if (i >= 0) {
+            sessionLog[i] = sessionLog[i].copy(endedAt = endAt, completed = completed, blocked = blocks)
+        } else {
+            sessionLog.add(SessionRecord(id = s.id, name = s.name, minutes = mins, startedAt = endAt - mins * 60000L, endedAt = endAt, strict = s.endsAt > 0 && strict, completed = completed, blocked = blocks))
+        }
+        val shortName = s.name.removePrefix("Focus ").trim()
+        lastSummary = SessionSummary(name = s.name, minutes = if (mins > 0) mins else (s.name.filter { it.isDigit() }.toIntOrNull() ?: mins), blocked = blocks, endedAt = endAt, completed = completed)
+        if (sessionLog.size > 40) {
+            while (sessionLog.size > 40) sessionLog.removeAt(0)
+        }
+    }
+
+    fun checkExpiredSessions(now: Long) {
+        if (finalizeExpired(now)) persist()
+    }
+
+    private fun finalizeExpired(now: Long): Boolean {
+        val expired = schedules.filter { it.isSession && it.endsAt <= now }
+        if (expired.isEmpty()) return false
+        for (s in expired) finishSession(s, s.endsAt, true)
         schedules.removeAll { it.isSession && it.endsAt <= now }
+        return true
+    }
+
+    fun clearSummary() {
+        lastSummary = null
+        persist()
     }
 
     // ---------- stats ----------
@@ -312,7 +490,7 @@ class Store private constructor(private val app: Context) {
         }
     }
 
-    fun registerBlock(pkg: String) {
+    fun registerBlock(pkg: String, title: String = "") {
         val key = todayKey()
         if (key != blockedDayKey) {
             blockedDayKey = key
@@ -321,6 +499,8 @@ class Store private constructor(private val app: Context) {
         blockedToday += 1
         totalBlocked += 1
         blockedByApp[pkg] = (blockedByApp[pkg] ?: 0) + 1
+        blockLog.add(BlockAttempt(pkg, System.currentTimeMillis(), title))
+        while (blockLog.size > 60) blockLog.removeAt(0)
         persist()
     }
 
@@ -335,6 +515,9 @@ class Store private constructor(private val app: Context) {
         brokenLocks = 0
         focusDays.clear()
         blockedByApp.clear()
+        blockLog.clear()
+        sessionLog.clear()
+        lastSummary = null
         todayFocusSec = 0
         streak = 0
         persist()
@@ -397,7 +580,11 @@ class Store private constructor(private val app: Context) {
         return out
     }
 
+    fun weekFocusSec(): Int = last7().sumOf { it.second }
+
     fun focusMinutes(): Int = todayFocusSec / 60
+
+    fun totalFocusMin(): Int = focusDays.values.sum() / 60
 
     fun topBlocked(): List<Pair<String, Int>> = blockedByApp.entries.map { Pair(it.key, it.value) }.sortedByDescending { it.second }.take(6)
 

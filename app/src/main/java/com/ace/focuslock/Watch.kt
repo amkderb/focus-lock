@@ -38,8 +38,9 @@ object Foreground {
 
     internal fun tick(ctx: Context) {
         val store = Store.of(ctx)
+        val now = System.currentTimeMillis()
+        store.checkExpiredSessions(now)
         if (store.masterOn) {
-            val now = System.currentTimeMillis()
             val running = store.activeSession(now) != null || Rules.activeSchedules(store, now).isNotEmpty()
             if (running) store.addFocus(1)
         }
@@ -69,7 +70,7 @@ object Foreground {
         if (name != lastCountPkg || now - lastCountAt > 45000L) {
             lastCountPkg = name
             lastCountAt = now
-            store.registerBlock(name)
+            store.registerBlock(name, v.title)
         }
         showBlock(ctx, name, v)
     }
@@ -88,6 +89,8 @@ object Foreground {
         i.putExtra("reason", v.reason)
         i.putExtra("until", v.until)
         i.putExtra("strict", v.strict)
+        i.putExtra("style", v.style)
+        i.putExtra("start", v.startsAt)
         try {
             ctx.startActivity(i)
         } catch (t: Throwable) {
@@ -98,11 +101,13 @@ object Foreground {
     fun showDemo(ctx: Context) {
         val i = Intent(ctx, BlockActivity::class.java)
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val now = System.currentTimeMillis()
         i.putExtra("pkg", "com.demo.app")
         i.putExtra("label", "Demo App")
         i.putExtra("title", "LOCKED BY STUDY")
         i.putExtra("reason", "This is a preview. Your Study schedule runs 16:00 to 18:00, strict mode: no cancel, no timer.")
-        i.putExtra("until", System.currentTimeMillis() + 42L * 60000L)
+        i.putExtra("until", now + 42L * 60000L)
+        i.putExtra("start", now)
         i.putExtra("strict", true)
         i.putExtra("demo", true)
         try {
@@ -138,6 +143,8 @@ object Foreground {
                 val cand = cal.clone() as Calendar
                 cand.add(Calendar.DAY_OF_MONTH, d)
                 if (s.days and Days.bitFor(cand.get(Calendar.DAY_OF_WEEK)) == 0) continue
+                val k = String.format("%04d-%02d-%02d", cand.get(Calendar.YEAR), cand.get(Calendar.MONTH) + 1, cand.get(Calendar.DAY_OF_MONTH))
+                if (s.skipDate == k) continue
                 val at = cand.timeInMillis
                 if (at > now && at - now < best) best = at - now
             }

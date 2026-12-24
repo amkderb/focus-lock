@@ -37,7 +37,8 @@ data class Group(
     val colorIdx: Int,
     val members: MutableList<String>,
     val dailyLimitMin: Int = 0,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val blockStyle: Int = 0
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -46,6 +47,7 @@ data class Group(
         o.put("color", colorIdx)
         o.put("limit", dailyLimitMin)
         o.put("enabled", enabled)
+        o.put("blockStyle", blockStyle)
         val a = JSONArray()
         members.forEach { a.put(it) }
         o.put("members", a)
@@ -63,7 +65,8 @@ data class Group(
                 colorIdx = o.optInt("color", 0),
                 members = m,
                 dailyLimitMin = o.optInt("limit", 0),
-                enabled = o.optBoolean("enabled", true)
+                enabled = o.optBoolean("enabled", true),
+                blockStyle = o.optInt("blockStyle", 0)
             )
         }
     }
@@ -79,7 +82,8 @@ data class Schedule(
     val enabled: Boolean = true,
     val colorIdx: Int = 0,
     val endsAt: Long = 0L,
-    val isSession: Boolean = false
+    val isSession: Boolean = false,
+    val skipDate: String = ""
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -92,6 +96,7 @@ data class Schedule(
         o.put("color", colorIdx)
         o.put("endsAt", endsAt)
         o.put("session", isSession)
+        o.put("skipDate", skipDate)
         val a = JSONArray()
         targets.forEach { a.put(it) }
         o.put("targets", a)
@@ -113,7 +118,8 @@ data class Schedule(
                 enabled = o.optBoolean("enabled", true),
                 colorIdx = o.optInt("color", 0),
                 endsAt = o.optLong("endsAt", 0L),
-                isSession = o.optBoolean("session", false)
+                isSession = o.optBoolean("session", false),
+                skipDate = o.optString("skipDate", "")
             )
         }
     }
@@ -144,6 +150,105 @@ data class Limit(
     }
 }
 
+data class SessionRecord(
+    val id: String,
+    val name: String,
+    val minutes: Int,
+    val startedAt: Long,
+    val endedAt: Long,
+    val strict: Boolean,
+    val completed: Boolean,
+    val blocked: Int
+) {
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+        o.put("id", id)
+        o.put("name", name)
+        o.put("minutes", minutes)
+        o.put("startedAt", startedAt)
+        o.put("endedAt", endedAt)
+        o.put("strict", strict)
+        o.put("completed", completed)
+        o.put("blocked", blocked)
+        return o
+    }
+
+    companion object {
+        fun from(o: JSONObject): SessionRecord = SessionRecord(
+            id = o.optString("id"),
+            name = o.optString("name", "Focus"),
+            minutes = o.optInt("minutes", 0),
+            startedAt = o.optLong("startedAt", 0L),
+            endedAt = o.optLong("endedAt", 0L),
+            strict = o.optBoolean("strict", false),
+            completed = o.optBoolean("completed", false),
+            blocked = o.optInt("blocked", 0)
+        )
+    }
+}
+
+data class BlockAttempt(val pkg: String, val at: Long, val title: String) {
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+        o.put("pkg", pkg)
+        o.put("at", at)
+        o.put("title", title)
+        return o
+    }
+
+    companion object {
+        fun from(o: JSONObject): BlockAttempt = BlockAttempt(
+            pkg = o.optString("pkg"),
+            at = o.optLong("at", 0L),
+            title = o.optString("title", "")
+        )
+    }
+}
+
+data class EmergencyContact(val name: String, val number: String) {
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+        o.put("name", name)
+        o.put("number", number)
+        return o
+    }
+
+    companion object {
+        fun from(o: JSONObject): EmergencyContact = EmergencyContact(
+            name = o.optString("name"),
+            number = o.optString("number")
+        )
+    }
+}
+
+data class SessionSummary(
+    val name: String,
+    val minutes: Int,
+    val blocked: Int,
+    val endedAt: Long,
+    val completed: Boolean
+) {
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+        o.put("name", name)
+        o.put("minutes", minutes)
+        o.put("blocked", blocked)
+        o.put("endedAt", endedAt)
+        o.put("completed", completed)
+        return o
+    }
+
+    companion object {
+        fun from(o: JSONObject): SessionSummary = SessionSummary(
+            name = o.optString("name", "Focus"),
+            minutes = o.optInt("minutes", 0),
+            blocked = o.optInt("blocked", 0),
+            endedAt = o.optLong("endedAt", 0L),
+            completed = o.optBoolean("completed", false)
+        )
+    }
+}
+
 fun newId(): String = UUID.randomUUID().toString()
 
 fun hhmm(min: Int): String {
@@ -160,6 +265,13 @@ fun clockLabel(ms: Long): String {
     return (if (h < 10) "0$h" else "$h") + ":" + (if (m < 10) "0$m" else "$m")
 }
 
+fun dateLabel(ms: Long): String {
+    if (ms <= 0L) return "--"
+    val c = Calendar.getInstance()
+    c.timeInMillis = ms
+    return String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+}
+
 fun countdownLabel(msLeft: Long): String {
     val total = if (msLeft < 0) 0L else msLeft / 1000L
     val h = total / 3600L
@@ -171,4 +283,10 @@ fun countdownLabel(msLeft: Long): String {
 fun todayKey(): String {
     val c = Calendar.getInstance()
     return String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+}
+
+fun minuteLabel(sec: Int): String = when {
+    sec < 60 -> "${sec}s"
+    sec < 3600 -> "${sec / 60}m"
+    else -> "${sec / 3600}h ${(sec % 3600) / 60}m"
 }

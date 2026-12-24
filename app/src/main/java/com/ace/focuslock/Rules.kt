@@ -9,7 +9,9 @@ data class Verdict(
     val until: Long,
     val strict: Boolean,
     val kind: String,
-    val scheduleId: String = ""
+    val scheduleId: String = "",
+    val style: Int = 0,
+    val startsAt: Long = 0L
 )
 
 object Phones {
@@ -21,7 +23,7 @@ object Phones {
 }
 
 object Quotes {
-    val all = listOf(
+    val builtin = listOf(
         "The app will still be there. Your time will not.",
         "Discipline is picking what you want most over what you want now.",
         "You are not missing anything. You already saw this app an hour ago.",
@@ -36,14 +38,21 @@ object Quotes {
         "Ten minutes of real work beats two hours of almost starting."
     )
 
+    fun all(store: Store): List<String> = builtin + store.customQuotes
+
     fun next(store: Store): Pair<Int, String> {
-        val i = (store.quoteIdx + 1) % all.size
+        val list = all(store)
+        val i = (store.quoteIdx + 1) % list.size
         store.quoteIdx = i
         store.persist()
-        return Pair(i, all[i])
+        return Pair(i, list[i])
     }
 
-    fun current(store: Store): String = all[((store.quoteIdx % all.size) + all.size) % all.size]
+    fun current(store: Store): String {
+        val list = all(store)
+        if (list.isEmpty()) return ""
+        return list[((store.quoteIdx % list.size) + list.size) % list.size]
+    }
 }
 
 object Rules {
@@ -67,6 +76,7 @@ object Rules {
     fun active(s: Schedule, now: Long): Boolean {
         if (!s.enabled) return false
         if (s.endsAt > 0L) return now < s.endsAt
+        if (s.skipDate == todayKey()) return false
         val c = Calendar.getInstance()
         c.timeInMillis = now
         if (s.days and Days.bitFor(c.get(Calendar.DAY_OF_WEEK)) == 0) return false
@@ -93,6 +103,13 @@ object Rules {
         return out.timeInMillis
     }
 
+    fun windowStart(s: Schedule, now: Long): Long {
+        val end = windowEnd(s, now)
+        val durMin = ((s.endMin - s.startMin) + 1440) % 1440
+        val dur = (if (durMin <= 0) 1440 else durMin) * 60000L
+        return end - dur
+    }
+
     fun nextMidnight(now: Long): Long {
         val c = Calendar.getInstance()
         c.timeInMillis = now
@@ -104,26 +121,36 @@ object Rules {
         return c.timeInMillis
     }
 
+    private fun noStyle(store: Store, s: Schedule): Int {
+        if (s.targets.size == 1 && s.targets[0].startsWith("grp:")) {
+            return store.group(s.targets[0].removePrefix("grp:"))?.blockStyle ?: 0
+        }
+        return 0
+    }
+
     fun verdict(ctx: Context, store: Store, pkg: String, now: Long): Verdict? {
         if (!store.masterOn) return null
         if (alwaysAllowed(ctx, store, pkg)) return null
 
         val session = store.activeSession(now)
         if (session != null && session.targets.any { targetHas(store, it, pkg) }) {
+            val rec = store.sessionLog.firstOrNull { it.id == session.id }
+            val start = rec?.startedAt ?: now
             return Verdict(
                 "FOCUS LOCK ON",
                 "Your " + session.name + " run is going. Strict mode: no cancel, no timer, no bypass.",
-                session.endsAt, store.strict, "session", session.id
+                session.endsAt, store.strict, "session", session.id, 0, start
             )
         }
 
         for (s in activeSchedules(store, now)) {
             if (s.targets.any { targetHas(store, it, pkg) }) {
                 val end = windowEnd(s, now)
+                val rule = if (s.skipDate == todayKey()) " Schedule skipped today." else " Strict mode: no cancel, no timer, no bypass."
                 return Verdict(
                     s.name.uppercase(),
-                    "This is your " + s.name + " schedule until " + clockLabel(end) + ". Strict mode: no cancel, no timer, no bypass.",
-                    end, store.strict, "schedule", s.id
+                    "This is your " + s.name + " schedule until " + clockLabel(end) + "." + rule,
+                    end, store.strict, "schedule", s.id, noStyle(store, s), windowStart(s, now)
                 )
             }
         }
@@ -133,10 +160,11 @@ object Rules {
             if (!targetHas(store, l.target, pkg)) continue
             val secs = Usage.usedSeconds(ctx, store.targetPkgs(l.target))
             if (secs >= l.minutes * 60L) {
+                val style = if (l.target.startsWith("grp:")) store.group(l.target.removePrefix("grp:"))?.blockStyle ?: 0 else 0
                 return Verdict(
                     "DAILY LIMIT REACHED",
                     "That is " + l.minutes + " min today. The limit resets at midnight.",
-                    nextMidnight(now), store.strict, "limit", l.id
+                    nextMidnight(now), store.strict, "limit", l.id, style, now - 86400000L
                 )
             }
         }
@@ -148,8 +176,8 @@ object Rules {
             if (secs >= g.dailyLimitMin * 60L) {
                 return Verdict(
                     g.name.uppercase() + " LIMIT",
-                    "That is " + g.dailyLimitMin + " min in " + g.name + " today. The limit resets at midnight.",
-                    nextMidnight(now), store.strict, "group", g.id
+                    "That is " + g.dailyLimitMin + " min in " + g.name + " today. It resets at midnight.",
+                    nextMidnight(now), store.strict, "group", g.id, g.blockStyle, now - 86400000L
                 )
             }
         }

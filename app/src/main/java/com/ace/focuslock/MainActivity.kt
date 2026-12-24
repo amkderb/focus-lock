@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +69,7 @@ fun FocusLockRoot(resumeTick: Int) {
         } else {
             AppShell(store, resumeTick)
         }
+        EggOverlay()
     }
 }
 
@@ -140,7 +144,9 @@ fun BottomNav4(tab: Int, onTab: (Int) -> Unit) {
         for (i in tabs.indices) {
             val sel = tab == i
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onTab(i) }.padding(vertical = 6.dp),
+                Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(12.dp))
+                    .semantics { contentDescription = "Tab " + tabs[i] }
+                    .clickable { onTab(i) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
@@ -156,9 +162,14 @@ fun BottomNav4(tab: Int, onTab: (Int) -> Unit) {
 
 @Composable
 fun GateScreen(onPass: () -> Unit, onCancel: () -> Unit) {
+    val ctx = LocalContext.current
+    val store = remember { Store.of(ctx) }
     val q = remember { Gate.make() }
     var input by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) { Eggs.fire(store, "open_gate") }
+
     Column(
         Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -184,7 +195,13 @@ fun GateScreen(onPass: () -> Unit, onCancel: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         PButton("UNLOCK", modifier = Modifier.fillMaxWidth()) {
-            if (Gate.check(input, q)) onPass() else err = "Wrong answer - try again"
+            if (Gate.check(input, q)) {
+                Eggs.fire(store, "gate_pass")
+                onPass()
+            } else {
+                err = "Wrong answer - try again"
+                Eggs.fire(store, "gate_wrong")
+            }
         }
     }
 }
