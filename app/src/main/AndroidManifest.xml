@@ -98,5 +98,21 @@
         <receiver
             android:name=".QuickActionReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".RemindReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".FocusRingWidget"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/focus_ring_widget_info" />
+        </receiver>
     </application>
 </manifest>

@@ -4,6 +4,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +54,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try { ReminderScheduler.ensureChannel(applicationContext) } catch (t: Throwable) { }
         setContent { FocusLockRoot(resumeTick) }
     }
 
@@ -57,6 +63,7 @@ class MainActivity : ComponentActivity() {
         resumeTick += 1
         if (Perms.a11yOn(this)) Foreground.start(applicationContext)
         try { FocusWidget.refresh(applicationContext) } catch (t: Throwable) { }
+        try { ReminderScheduler.reschedule(applicationContext, Store.of(applicationContext)) } catch (t: Throwable) { }
     }
 }
 
@@ -117,11 +124,17 @@ fun AppShell(store: Store, resumeTick: Int) {
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when (tab) {
-                        0 -> HomeScreen(store, resumeTick, gated = { askGate(it) })
-                        1 -> RulesScreen(store, gated = { askGate(it) }, push = { stack = stack + it })
-                        2 -> StatsScreen(store, gated = { askGate(it) }, push = { stack = stack + it })
-                        else -> SettingsScreen(store, resumeTick)
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                        label = "tabFade"
+                    ) { shown ->
+                        when (shown) {
+                            0 -> HomeScreen(store, resumeTick, gated = { askGate(it) })
+                            1 -> RulesScreen(store, gated = { askGate(it) }, push = { stack = stack + it })
+                            2 -> StatsScreen(store, gated = { askGate(it) }, push = { stack = stack + it })
+                            else -> SettingsScreen(store, resumeTick)
+                        }
                     }
                 }
                 BottomNav4(tab) {

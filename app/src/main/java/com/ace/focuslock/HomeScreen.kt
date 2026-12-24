@@ -22,6 +22,8 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
     var pickName by remember { mutableStateOf("") }
     var warnPause by remember { mutableStateOf(false) }
     var warnCooldown by remember { mutableStateOf(false) }
+    var modeMsg by remember { mutableStateOf("") }
+    var selectedMode by remember { mutableStateOf(store.focusModes.firstOrNull()?.id ?: "") }
 
     LaunchedEffect(Unit) {
         Eggs.fire(store, "open_home")
@@ -41,7 +43,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 14.dp)
     ) {
-        ScreenHeader("FOCUS LOCK", right = "v1.4", onTitleTap = { Eggs.fire(store, "tap_title") })
+        ScreenHeader("FOCUS LOCK", right = "v1.5", onTitleTap = { Eggs.fire(store, "tap_title") })
 
         if (!perm.ready) {
             KCard(accent = C.Amber, modifier = Modifier.padding(bottom = 10.dp)) {
@@ -236,6 +238,79 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
         GhostButton("TRY A BLOCK SCREEN", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
             Eggs.fire(store, "block_demo")
             Foreground.showDemo(ctx)
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SectionTitle("FOCUS MODES", store.focusModes.size.toString() + " SAVED")
+        KCard(accent = C.Violet.copy(alpha = 0.5f), modifier = Modifier.padding(bottom = 10.dp)) {
+            Text("One tap switches on one set of schedules and groups.", color = C.Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            RowScroll {
+                for (m in store.focusModes) {
+                    Chip(m.name.uppercase(), selectedMode == m.id, onClick = { selectedMode = m.id }, accent = C.byIdx(m.colorIdx))
+                }
+            }
+            val sel = store.focusModes.firstOrNull { it.id == selectedMode }
+            if (sel != null) {
+                val schNames = sel.scheduleIds.mapNotNull { id -> store.schedules.firstOrNull { it.id == id }?.name }
+                val grpNames = sel.groupIds.mapNotNull { id -> store.group(id)?.name }
+                Text(
+                    "Schedules: " + (if (schNames.isEmpty()) "none" else schNames.joinToString(", ")) +
+                        " · Groups: " + (if (grpNames.isEmpty()) "unchanged" else grpNames.joinToString(", ")) +
+                        (if (sel.sessionMin > 0) " · " + sel.sessionMin + " min session" else ""),
+                    color = C.Muted, fontSize = 11.sp
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+            if (modeMsg.isNotEmpty()) {
+                Text(modeMsg, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+            }
+            Row(Modifier.fillMaxWidth()) {
+                PButton("APPLY MODE", modifier = Modifier.weight(1f)) {
+                    val cur = store.focusModes.firstOrNull { it.id == selectedMode }
+                    if (cur != null) {
+                        store.applyMode(cur.id)
+                        modeMsg = "MODE APPLIED · " + cur.name.uppercase()
+                        Eggs.fire(store, "mode_apply")
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                GhostButton("SAVE CURRENT", modifier = Modifier.weight(1f), fg = C.Gold) {
+                    val made = store.saveCurrentMode()
+                    selectedMode = made.id
+                    modeMsg = "MODE SAVED · " + made.name.uppercase()
+                    Eggs.fire(store, "mode_saved")
+                }
+            }
+            if (sel != null) {
+                Spacer(Modifier.height(6.dp))
+                SmallBtn("DELETE MODE", C.Danger) {
+                    store.deleteMode(selectedMode)
+                    selectedMode = store.focusModes.firstOrNull()?.id ?: ""
+                    modeMsg = "MODE REMOVED"
+                    Eggs.fire(store, "mode_delete")
+                }
+            }
+        }
+
+        SectionTitle("APP TIME TODAY", "SCREEN TIME")
+        KCard(modifier = Modifier.padding(bottom = 10.dp)) {
+            val appTimes = remember(now / 15000) { store.homeAppMinutes() }
+            if (appTimes.isEmpty()) EmptyNote("No screen time logged today yet.")
+            else {
+                val maxM = (appTimes.maxOf { it.second }.coerceAtLeast(1)).toFloat()
+                for (row in appTimes) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.first, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(row.second.toString() + " min", color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    ProgressBar(row.second / maxM, C.Cyan)
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text("Today's time in your locked apps, measured with Usage access.", color = C.Dim, fontSize = 9.sp)
         }
         Spacer(Modifier.height(18.dp))
     }

@@ -22,36 +22,61 @@ object Phones {
     }
 }
 
+data class QuoteItem(val cat: String, val text: String)
+
 object Quotes {
+    val CATS = listOf("ALL", "CALM", "FIRE", "WIT", "STUDY", "MINE")
+
     val builtin = listOf(
-        "The app will still be there. Your time will not.",
-        "Discipline is picking what you want most over what you want now.",
-        "You are not missing anything. You already saw this app an hour ago.",
-        "Future you is watching. Say something worth watching.",
-        "One lock at a time. That is the whole trick.",
-        "Nothing on that screen is worth the thing you said you wanted.",
-        "Boredom is the price of a clear head. Pay it.",
-        "You built an app while other people were scrolling. Keep going.",
-        "The streak is the reward. Everything else is noise.",
-        "Phone down. Life up.",
-        "Strict mode does not negotiate. Neither does the exam.",
-        "Ten minutes of real work beats two hours of almost starting."
+        QuoteItem("CALM", "The app will still be there. Your time will not."),
+        QuoteItem("CALM", "Boredom is the price of a clear head. Pay it."),
+        QuoteItem("CALM", "Phone down. Life up."),
+        QuoteItem("CALM", "One lock at a time. That is the whole trick."),
+        QuoteItem("CALM", "Breathe in. The timer is already moving."),
+        QuoteItem("FIRE", "Discipline is picking what you want most over what you want now."),
+        QuoteItem("FIRE", "Nothing on that screen is worth the thing you said you wanted."),
+        QuoteItem("FIRE", "You built an app while other people were scrolling. Keep going."),
+        QuoteItem("FIRE", "Strict mode does not negotiate. Neither does the exam."),
+        QuoteItem("FIRE", "You are not missing anything. You already saw this app an hour ago."),
+        QuoteItem("WIT", "Future you is watching. Say something worth watching."),
+        QuoteItem("WIT", "The app will not remember you opened it. The streak will."),
+        QuoteItem("WIT", "Ten minutes of scrolling buys zero memories."),
+        QuoteItem("STUDY", "Ten minutes of real work beats two hours of almost starting."),
+        QuoteItem("STUDY", "The streak is the reward. Everything else is noise."),
+        QuoteItem("STUDY", "Close it now and the page will wait. It always waits."),
+        QuoteItem("STUDY", "Revise the hard one first. Then the rest is downhill."),
+        QuoteItem("STUDY", "One page. Then decide about the next one.")
     )
 
-    fun all(store: Store): List<String> = builtin + store.customQuotes
+    fun all(store: Store): List<QuoteItem> = builtin + store.customQuotes.map { QuoteItem("MINE", it) }
 
-    fun next(store: Store): Pair<Int, String> {
-        val list = all(store)
-        val i = (store.quoteIdx + 1) % list.size
-        store.quoteIdx = i
-        store.persist()
-        return Pair(i, list[i])
+    fun list(store: Store, cat: String): List<QuoteItem> {
+        val everything = all(store)
+        val pick = if (cat == "ALL" || cat.isEmpty()) everything else everything.filter { it.cat == cat }
+        return if (pick.isEmpty()) everything else pick
     }
 
     fun current(store: Store): String {
-        val list = all(store)
+        val list = list(store, store.quoteCat)
         if (list.isEmpty()) return ""
-        return list[((store.quoteIdx % list.size) + list.size) % list.size]
+        return list[((store.quoteIdx % list.size) + list.size) % list.size].text
+    }
+
+    fun next(store: Store): Pair<Int, String> {
+        val list = list(store, store.quoteCat)
+        if (list.isEmpty()) return Pair(0, "")
+        val cur = ((store.quoteIdx % list.size) + list.size) % list.size
+        val i: Int = if (store.quoteShuffle) {
+            if (list.size <= 1) 0 else {
+                val r = java.util.Random()
+                var k = r.nextInt(list.size)
+                if (k == cur) k = (k + 1) % list.size
+                k
+            }
+        } else (cur + 1) % list.size
+        store.quoteIdx = i
+        store.persist()
+        return Pair(i, list[i].text)
     }
 }
 

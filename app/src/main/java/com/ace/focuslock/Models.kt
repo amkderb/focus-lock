@@ -257,6 +257,51 @@ data class SessionSummary(
     }
 }
 
+data class FocusMode(
+    val id: String,
+    val name: String,
+    val colorIdx: Int,
+    val scheduleIds: List<String>,
+    val groupIds: List<String>,
+    val sessionMin: Int = 0
+) {
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+        o.put("id", id)
+        o.put("name", name)
+        o.put("color", colorIdx)
+        o.put("session", sessionMin)
+        val s = JSONArray()
+        scheduleIds.forEach { s.put(it) }
+        o.put("schedules", s)
+        val g = JSONArray()
+        groupIds.forEach { g.put(it) }
+        o.put("groups", g)
+        return o
+    }
+
+    companion object {
+        fun from(o: JSONObject): FocusMode {
+            val s = ArrayList<String>()
+            val sa = o.optJSONArray("schedules") ?: JSONArray()
+            for (i in 0 until sa.length()) s.add(sa.optString(i))
+            val g = ArrayList<String>()
+            val ga = o.optJSONArray("groups") ?: JSONArray()
+            for (i in 0 until ga.length()) g.add(ga.optString(i))
+            return FocusMode(
+                id = o.optString("id", UUID.randomUUID().toString()),
+                name = o.optString("name", "Mode"),
+                colorIdx = o.optInt("color", 0),
+                scheduleIds = s,
+                groupIds = g,
+                sessionMin = o.optInt("session", 0)
+            )
+        }
+    }
+}
+
+data class WeekRow(val label: String, val minutes: Int, val goal: Int, val met: Boolean)
+
 fun newId(): String = UUID.randomUUID().toString()
 
 fun hhmm(min: Int): String {

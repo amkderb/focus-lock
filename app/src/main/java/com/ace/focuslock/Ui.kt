@@ -2,9 +2,14 @@ package com.ace.focuslock
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -93,8 +99,13 @@ fun SectionTitle(text: String, right: String = "") {
 @Composable
 fun PButton(text: String, modifier: Modifier = Modifier, bg: Color = C.Emerald, fg: Color = C.Ink, onClick: () -> Unit) {
     val brush: Brush = if (bg == C.Emerald) Brush.horizontalGradient(listOf(C.Emerald, C.Mint)) else SolidColor(bg)
+    val inter = remember { MutableInteractionSource() }
+    val pressed by inter.collectIsPressedAsState()
+    val scale by animateFloatAsState(targetValue = if (pressed) 0.96f else 1f, animationSpec = tween(90), label = "pressScale")
     Box(
-        modifier.clip(RoundedCornerShape(12.dp)).background(brush).clickable { onClick() }
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(12.dp)).background(brush)
+            .clickable(interactionSource = inter, indication = LocalIndication.current) { onClick() }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -260,9 +271,10 @@ fun StatTile(label: String, value: String, sub: String, accent: Color = C.Mint, 
 
 @Composable
 fun ProgressBar(frac: Float, color: Color = C.Mint, modifier: Modifier = Modifier) {
+    val f by animateFloatAsState(targetValue = frac.coerceIn(0f, 1f), animationSpec = tween(450), label = "barFill")
     Box(modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(C.Card2)) {
         Box(
-            Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(10.dp).clip(RoundedCornerShape(5.dp))
+            Modifier.fillMaxWidth(f).height(10.dp).clip(RoundedCornerShape(5.dp))
                 .background(Brush.horizontalGradient(listOf(color, C.Gold)))
         )
     }
@@ -277,6 +289,7 @@ fun FocusRing(progress: Float, big: String, small: String, accent: Color = C.Min
         animationSpec = infiniteRepeatable(tween(1900), RepeatMode.Reverse),
         label = "glow"
     )
+    val sweep by animateFloatAsState(targetValue = progress.coerceIn(0f, 1f), animationSpec = tween(700), label = "ringSweep")
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val w = this.size.width
@@ -290,14 +303,14 @@ fun FocusRing(progress: Float, big: String, small: String, accent: Color = C.Min
             )
             drawArc(
                 color = accent.copy(alpha = 0.25f * glow + 0.1f), startAngle = -90f,
-                sweepAngle = 360f * progress.coerceIn(0f, 1f), useCenter = false,
+                sweepAngle = 360f * sweep, useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = Size(w - inset * 2, w - inset * 2),
                 style = Stroke(width = sw * 1.9f, cap = StrokeCap.Round)
             )
             drawArc(
                 color = accent, startAngle = -90f,
-                sweepAngle = 360f * progress.coerceIn(0f, 1f), useCenter = false,
+                sweepAngle = 360f * sweep, useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = Size(w - inset * 2, w - inset * 2),
                 style = Stroke(width = sw, cap = StrokeCap.Round)

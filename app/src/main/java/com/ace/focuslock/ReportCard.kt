@@ -84,7 +84,7 @@ object ReportCard {
             draw(topLine, 84f, 1090f, 30f, text, true, false)
             draw("TOTAL BLOCKED " + store.totalBlocked + "  ·  BROKEN LOCKS " + store.brokenLocks, 84f, 1145f, 26f, muted, false, false)
             draw("Focus Lock · personal app · never Google Play", 84f, 1270f, 24f, muted, false, false)
-            draw("v1.4", 996f, 1270f, 24f, gold, true, false, Paint.Align.RIGHT)
+            draw("v1.5", 996f, 1270f, 24f, gold, true, false, Paint.Align.RIGHT)
 
             val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
             val name = "focuslock-week-" + todayKey() + ".png"

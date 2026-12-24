@@ -82,11 +82,57 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
             }
         }
 
+        SectionTitle("SESSION REMINDERS", if (store.remindBefore > 0) store.remindBefore.toString() + " MIN BEFORE" else "OFF")
+        KCard(accent = if (store.remindBefore > 0) C.Cyan else C.Border, modifier = Modifier.padding(bottom = 10.dp)) {
+            SwitchRow(
+                "Session start reminder",
+                "A notification before a scheduled lock starts",
+                store.remindBefore > 0
+            ) { on ->
+                store.setRemindBefore(if (on) 5 else 0)
+                Eggs.fire(store, if (on) "remind_on" else "remind_off")
+            }
+            Text(
+                if (store.remindBefore > 0) "REMINDERS ON · " + store.remindBefore + " MIN BEFORE" else "REMINDERS OFF",
+                color = if (store.remindBefore > 0) C.Mint else C.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            RowScroll {
+                for (m in listOf(5, 10, 15)) {
+                    Chip(m.toString() + " MIN", store.remindBefore == m, onClick = {
+                        store.setRemindBefore(m)
+                        Eggs.fire(store, "remind_on")
+                    }, accent = C.Cyan)
+                }
+            }
+        }
+
         SectionTitle("QUOTES", Quotes.all(store).size.toString() + " TOTAL")
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
             Text("QUOTE OF THE LOCK", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(Modifier.height(3.dp))
             Text(Quotes.current(store), color = C.Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text("QUOTE CATEGORY", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(4.dp))
+            RowScroll {
+                for (c in Quotes.CATS) {
+                    Chip(c, store.quoteCat == c, onClick = {
+                        store.setQuoteCat(c)
+                        Eggs.fire(store, "quote_cat")
+                    }, accent = C.Cyan)
+                }
+            }
+            Text("CATEGORY " + store.quoteCat, color = C.Dim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            SwitchRow("Shuffle quotes", "Pick a random quote instead of the next one", store.quoteShuffle) { on ->
+                store.setQuoteShuffle(on)
+                Eggs.fire(store, "quote_shuffle")
+            }
+            Text(
+                if (store.quoteShuffle) "SHUFFLE ON" else "SHUFFLE OFF",
+                color = if (store.quoteShuffle) C.Mint else C.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold
+            )
             Spacer(Modifier.height(8.dp))
             Field(value = newQuote, onChange = { newQuote = it }, label = "New quote", desc = "New quote field")
             Spacer(Modifier.height(6.dp))
@@ -180,6 +226,12 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
                     backupMsg = "COPY FAILED"
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            GhostButton("EXPORT SETTINGS", modifier = Modifier.fillMaxWidth(), fg = C.Mint) {
+                val name = store.exportSettings()
+                backupMsg = if (name.isEmpty()) "SETTINGS EXPORT FAILED" else "SETTINGS EXPORTED · " + name
+                Eggs.fire(store, "settings_export")
+            }
             Spacer(Modifier.height(8.dp))
             Field(value = restoreText, onChange = { restoreText = it }, label = "Paste backup JSON", desc = "Restore field")
             Spacer(Modifier.height(6.dp))
@@ -220,7 +272,7 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
 
         SectionTitle("ABOUT")
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
-            Text("FOCUS LOCK v1.4", color = C.Gold, fontFamily = C.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("FOCUS LOCK v1.5", color = C.Gold, fontFamily = C.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("Build " + BuildConfig.GIT_SHA.take(7), color = C.Dim, fontSize = 11.sp)
             Text("Personal app for Ace. Never Google Play.", color = C.Muted, fontSize = 11.sp)
             Spacer(Modifier.height(8.dp))

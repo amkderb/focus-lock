@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -176,7 +177,11 @@ fun BlockScreen(info: BlockInfo, onLeave: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 val total = (info.until - (if (info.start > 0L) info.start else info.until - 60000L)).coerceAtLeast(1000L)
-                val leftFrac = ((info.until - now).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                val leftFrac by animateFloatAsState(
+                    targetValue = ((info.until - now).toFloat() / total.toFloat()).coerceIn(0f, 1f),
+                    animationSpec = tween(900),
+                    label = "leftFrac"
+                )
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.size(190.dp)) {
                         val w = size.width
@@ -224,6 +229,17 @@ fun BlockScreen(info: BlockInfo, onLeave: () -> Unit) {
             KCard(accent = C.Cyan.copy(alpha = 0.4f)) {
                 Text("WHILE YOU WAIT", color = C.Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(4.dp))
+                RowScroll {
+                    for (c in Quotes.CATS) {
+                        Chip(c, store.quoteCat == c, onClick = {
+                            store.setQuoteCat(c)
+                            quote = Quotes.current(store)
+                            Eggs.fire(store, "quote_cat")
+                        }, accent = C.Cyan)
+                    }
+                }
+                Text("CATEGORY " + store.quoteCat, color = C.Dim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(2.dp))
                 Text(quote, color = C.Text, fontSize = 14.sp, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 SmallBtn("ANOTHER QUOTE", C.Cyan) {

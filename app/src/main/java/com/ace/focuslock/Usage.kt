@@ -20,27 +20,45 @@ object Usage {
         return c.timeInMillis
     }
 
+    fun todayPerPackage(ctx: Context): Map<String, Long> {
+        val now = System.currentTimeMillis()
+        if (now - lastAt >= 7000L) {
+            cached.clear()
+            val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            if (usm != null) {
+                try {
+                    val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfDay(), now)
+                    if (stats != null) {
+                        for (s in stats) {
+                            val p = s.packageName ?: continue
+                            cached[p] = (cached[p] ?: 0L) + s.totalTimeInForeground / 1000L
+                        }
+                    }
+                } catch (t: Throwable) {
+                    // no usage access, the limits cannot be measured
+                }
+            }
+            lastAt = now
+        }
+        return cached.toMap()
+    }
+
     fun usedSeconds(ctx: Context, pkgs: List<String>): Long {
         if (pkgs.isEmpty()) return 0L
-        val now = System.currentTimeMillis()
-        if (now - lastAt < 7000L) return pkgs.sumOf { cached[it] ?: 0L }
-        cached.clear()
-        val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-        if (usm != null) {
-            try {
-                val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfDay(), now)
-                if (stats != null) {
-                    for (s in stats) {
-                        val p = s.packageName ?: continue
-                        cached[p] = (cached[p] ?: 0L) + s.totalTimeInForeground / 1000L
-                    }
-                }
-            } catch (t: Throwable) {
-                // no usage access, the limits cannot be measured
-            }
+        val map = todayPerPackage(ctx)
+        return pkgs.sumOf { map[it] ?: 0L }
+    }
+
+    fun topApps(ctx: Context, limit: Int = 6): List<Pair<String, Long>> {
+        val map = todayPerPackage(ctx)
+        val out = ArrayList<Pair<String, Long>>()
+        for ((p, sec) in map) {
+            if (sec < 1L) continue
+            if (p == ctx.packageName) continue
+            out.add(Pair(p, sec))
         }
-        lastAt = now
-        return pkgs.sumOf { cached[it] ?: 0L }
+        out.sortByDescending { it.second }
+        return out.take(limit)
     }
 
     fun granted(ctx: Context): Boolean {

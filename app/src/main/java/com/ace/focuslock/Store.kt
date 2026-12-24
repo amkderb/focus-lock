@@ -44,6 +44,8 @@ class Store private constructor(private val app: Context) {
     val sessionLog = mutableStateListOf<SessionRecord>()
     val blockLog = mutableStateListOf<BlockAttempt>()
     val eggsFound = mutableStateMapOf<String, Long>()
+    val focusModes = mutableStateListOf<FocusMode>()
+    val weekGoals = mutableStateMapOf<String, Int>()
 
     var onboarded by mutableStateOf(false)
     var strict by mutableStateOf(true)
@@ -62,6 +64,9 @@ class Store private constructor(private val app: Context) {
     var weekendGoalMin by mutableStateOf(0)
     var dinoPlays by mutableStateOf(0)
     var dinoLevelBest by mutableStateOf(1)
+    var quoteCat by mutableStateOf("ALL")
+    var quoteShuffle by mutableStateOf(false)
+    var remindBefore by mutableStateOf(0)
 
     val frozenDays = mutableStateMapOf<String, Boolean>()
 
@@ -123,6 +128,9 @@ class Store private constructor(private val app: Context) {
             weekendGoalMin = o.optInt("weekendGoal", 0).coerceIn(0, 240)
             dinoPlays = o.optInt("dinoPlays", 0)
             dinoLevelBest = o.optInt("dinoLevelBest", 1).coerceAtLeast(1)
+            quoteCat = o.optString("quoteCat", "ALL")
+            quoteShuffle = o.optBoolean("quoteShuffle", false)
+            remindBefore = o.optInt("remindBefore", 0).coerceIn(0, 60)
             refillFreezesIfNeeded()
 
             val sch = o.optJSONArray("schedules") ?: JSONArray()
@@ -131,6 +139,14 @@ class Store private constructor(private val app: Context) {
             for (i in 0 until lim.length()) limits.add(Limit.from(lim.getJSONObject(i)))
             val grp = o.optJSONArray("groups") ?: JSONArray()
             for (i in 0 until grp.length()) groups.add(Group.from(grp.getJSONObject(i)))
+            val fm = o.optJSONArray("modes") ?: JSONArray()
+            for (i in 0 until fm.length()) focusModes.add(FocusMode.from(fm.getJSONObject(i)))
+            val wg = o.optJSONObject("weekGoals") ?: JSONObject()
+            val wit = wg.keys()
+            while (wit.hasNext()) {
+                val k = wit.next()
+                weekGoals[k] = wg.optInt(k, 0)
+            }
 
             customQuotes.clear()
             val cq = o.optJSONArray("customQuotes") ?: JSONArray()
@@ -212,6 +228,16 @@ class Store private constructor(private val app: Context) {
         weekendGoalMin = 0
         dinoPlays = 0
         dinoLevelBest = 1
+        quoteCat = "ALL"
+        quoteShuffle = false
+        remindBefore = 0
+        weekGoals.clear()
+        focusModes.clear()
+        val studyId = schedules.firstOrNull { it.name == "Study" }?.id ?: ""
+        val sleepId = schedules.firstOrNull { it.name == "Sleep" }?.id ?: ""
+        focusModes.add(FocusMode(id = newId(), name = "Study", colorIdx = 0, scheduleIds = listOf(studyId), groupIds = listOf(gid), sessionMin = 0))
+        focusModes.add(FocusMode(id = newId(), name = "Sleep", colorIdx = 3, scheduleIds = listOf(sleepId), groupIds = listOf(gid), sessionMin = 0))
+        focusModes.add(FocusMode(id = newId(), name = "Quick Focus", colorIdx = 1, scheduleIds = emptyList(), groupIds = listOf(gid), sessionMin = 25))
         frozenDays.clear()
         defaultEmergencies()
     }
@@ -238,6 +264,9 @@ class Store private constructor(private val app: Context) {
         o.put("weekendGoal", weekendGoalMin)
         o.put("dinoPlays", dinoPlays)
         o.put("dinoLevelBest", dinoLevelBest)
+        o.put("quoteCat", quoteCat)
+        o.put("quoteShuffle", quoteShuffle)
+        o.put("remindBefore", remindBefore)
         o.put("streak", streak)
         o.put("focusDay", focusDayKey)
         o.put("blockedDay", blockedDayKey)
@@ -250,6 +279,13 @@ class Store private constructor(private val app: Context) {
         val grp = JSONArray()
         for (g in groups) grp.put(g.toJson())
         o.put("groups", grp)
+        val fm = JSONArray()
+        for (m in focusModes) fm.put(m.toJson())
+        o.put("modes", fm)
+        weekGoals[weekKeyOf(System.currentTimeMillis())] = weeklyGoalMin
+        val wg = JSONObject()
+        for (e in weekGoals.entries.sortedBy { it.key }.toList().takeLast(12)) wg.put(e.key, e.value)
+        o.put("weekGoals", wg)
         val cq = JSONArray()
         for (q in customQuotes) cq.put(q)
         o.put("customQuotes", cq)
@@ -277,6 +313,7 @@ class Store private constructor(private val app: Context) {
         o.put("frozen", frz)
         sp.edit().putString("state", o.toString()).apply()
         try { FocusWidget.refresh(app) } catch (t: Throwable) { }
+        try { ReminderScheduler.reschedule(app, this) } catch (t: Throwable) { }
     }
 
     // ---------- edits ----------
@@ -618,6 +655,193 @@ class Store private constructor(private val app: Context) {
         persist()
     }
 
+    fun setQuoteCat(c: String) {
+        quoteCat = c
+        persist()
+    }
+
+    fun setQuoteShuffle(v: Boolean) {
+        quoteShuffle = v
+        persist()
+    }
+
+    fun setRemindBefore(min: Int) {
+        remindBefore = min.coerceIn(0, 60)
+        persist()
+    }
+
+    fun applyMode(id: String): FocusMode? {
+        val m = focusModes.firstOrNull { it.id == id } ?: return null
+        for (i in schedules.indices) {
+            val s = schedules[i]
+            if (s.isSession) continue
+            schedules[i] = s.copy(enabled = m.scheduleIds.contains(s.id))
+        }
+        if (m.groupIds.isNotEmpty()) {
+            for (i in groups.indices) {
+                val g = groups[i]
+                groups[i] = g.copy(enabled = m.groupIds.contains(g.id))
+            }
+        }
+        persist()
+        if (m.sessionMin > 0) startSession(m.sessionMin, m.name)
+        return m
+    }
+
+    fun saveCurrentMode(): FocusMode {
+        val n = focusModes.count { it.name.startsWith("My Mode") } + 1
+        val m = FocusMode(
+            id = newId(),
+            name = "My Mode " + n,
+            colorIdx = focusModes.size % C.Accents.size,
+            scheduleIds = schedules.filter { it.enabled && !it.isSession }.map { it.id },
+            groupIds = groups.filter { it.enabled }.map { it.id },
+            sessionMin = 0
+        )
+        focusModes.add(m)
+        persist()
+        return m
+    }
+
+    fun deleteMode(id: String) {
+        focusModes.removeAll { it.id == id }
+        persist()
+    }
+
+    fun avgSessionMin(): Int {
+        val done = sessionLog.filter { it.endedAt > 0 }
+        if (done.isEmpty()) return 0
+        var total = 0
+        for (r in done) {
+            total += if (r.startedAt > 0L && r.endedAt > r.startedAt) ((r.endedAt - r.startedAt) / 60000L).toInt().coerceAtLeast(0) else r.minutes
+        }
+        return total / done.size
+    }
+
+    fun strictSessionCount(): Int = sessionLog.count { it.strict }
+    fun completedSessionCount(): Int = sessionLog.count { it.completed }
+
+    fun weekKeyOf(ms: Long): String {
+        val c = Calendar.getInstance()
+        c.timeInMillis = ms
+        c.set(Calendar.HOUR_OF_DAY, 12)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        val dow = ((c.get(Calendar.DAY_OF_WEEK) - 1) % 7 + 7) % 7
+        c.add(Calendar.DAY_OF_MONTH, -dow)
+        return String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+    }
+
+    fun weeklyBreakdown(weeks: Int = 4): List<WeekRow> {
+        val out = ArrayList<WeekRow>()
+        val today = todayKey()
+        val curKey = weekKeyOf(System.currentTimeMillis())
+        val base = Calendar.getInstance()
+        base.timeInMillis = System.currentTimeMillis()
+        base.set(Calendar.HOUR_OF_DAY, 12)
+        base.set(Calendar.MINUTE, 0)
+        base.set(Calendar.SECOND, 0)
+        base.set(Calendar.MILLISECOND, 0)
+        val dow = ((base.get(Calendar.DAY_OF_WEEK) - 1) % 7 + 7) % 7
+        base.add(Calendar.DAY_OF_MONTH, -dow)
+        for (i in (weeks - 1) downTo 0) {
+            val start = base.clone() as Calendar
+            start.add(Calendar.DAY_OF_MONTH, -7 * i)
+            val key = weekKeyOf(start.timeInMillis)
+            var sec = 0
+            for (d in 0 until 7) {
+                val c = start.clone() as Calendar
+                c.add(Calendar.DAY_OF_MONTH, d)
+                val dk = String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+                if (dk > today) continue
+                sec += focusDays[dk] ?: 0
+            }
+            val goal = if (key == curKey) weeklyGoalMin else (weekGoals[key] ?: weeklyGoalMin)
+            val label = key.substring(5).replace("-", "/")
+            val min = sec / 60
+            out.add(WeekRow(label, min, goal, goal > 0 && min >= goal))
+        }
+        return out
+    }
+
+    fun weeksMet(): Int = weeklyBreakdown(4).count { it.met }
+
+    fun homeAppMinutes(): List<Pair<String, Int>> {
+        val pkgs = ArrayList<String>()
+        for (t in allTargets()) for (p in targetPkgs(t)) if (!pkgs.contains(p)) pkgs.add(p)
+        if (pkgs.isEmpty()) return emptyList()
+        val used = Usage.todayPerPackage(app)
+        val rows = ArrayList<Pair<String, Int>>()
+        for (p in pkgs) {
+            val sec = used[p] ?: 0L
+            if (sec >= 60L) rows.add(Pair(Apps.label(app, p), (sec / 60L).toInt()))
+        }
+        rows.sortByDescending { it.second }
+        return rows.take(4)
+    }
+
+    fun exportSettings(): String {
+        return try {
+            val sched = JSONArray()
+            for (s in schedules) {
+                if (s.isSession) continue
+                val o = JSONObject()
+                o.put("name", s.name)
+                o.put("enabled", s.enabled)
+                o.put("days", Days.label(s.days))
+                o.put("start", hhmm(s.startMin))
+                o.put("end", hhmm(s.endMin))
+                o.put("targets", Rules.describeTargets(this, s.targets))
+                sched.put(o)
+            }
+            val grp = JSONArray()
+            for (g in groups) {
+                val o = JSONObject()
+                o.put("name", g.name)
+                o.put("enabled", g.enabled)
+                o.put("limitMin", g.dailyLimitMin)
+                o.put("members", g.members.size)
+                grp.put(o)
+            }
+            val lim = JSONArray()
+            for (l in limits) {
+                val o = JSONObject()
+                o.put("target", targetLabel(l.target))
+                o.put("minutes", l.minutes)
+                o.put("enabled", l.enabled)
+                lim.put(o)
+            }
+            val root = JSONObject()
+            root.put("app", "Focus Lock")
+            root.put("version", "1.5")
+            root.put("exportedAt", dateLabel(System.currentTimeMillis()) + " " + clockLabel(System.currentTimeMillis()))
+            root.put("strict", strict)
+            root.put("master", masterOn)
+            root.put("allowCalls", allowCalls)
+            root.put("blockNotify", blockNotify)
+            root.put("dailyGoalMin", dailyGoalMin)
+            root.put("weekendGoalMin", weekendGoalMin)
+            root.put("weeklyGoalMin", weeklyGoalMin)
+            root.put("remindBeforeMin", remindBefore)
+            root.put("quoteCategory", quoteCat)
+            root.put("quoteShuffle", quoteShuffle)
+            root.put("blockBg", C.blockBgName(blockBg))
+            root.put("customQuotes", customQuotes.size)
+            root.put("emergencyContacts", emergencyContacts.size)
+            root.put("modes", focusModes.size)
+            root.put("schedules", sched)
+            root.put("groups", grp)
+            root.put("limits", lim)
+            val dir = app.getExternalFilesDir(null) ?: app.filesDir
+            val f = java.io.File(dir, "focuslock-settings-" + todayKey() + ".json")
+            f.writeText(root.toString(2))
+            f.name
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
     fun backupJson(): String = sp.getString("state", "") ?: ""
 
     fun restoreJson(text: String): Boolean {
@@ -634,6 +858,8 @@ class Store private constructor(private val app: Context) {
             sessionLog.clear()
             blockLog.clear()
             eggsFound.clear()
+            focusModes.clear()
+            weekGoals.clear()
             focusDays.clear()
             frozenDays.clear()
             blockedByApp.clear()

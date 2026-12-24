@@ -1,5 +1,7 @@
 package com.ace.focuslock
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +38,8 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
     var csvMsg by remember { mutableStateOf("") }
     var blockMsg by remember { mutableStateOf("") }
     var freezeMsg by remember { mutableStateOf("") }
+    var stRefresh by remember { mutableStateOf(0) }
+    var stMsg by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         store.refreshFreezes()
         Eggs.fire(store, "open_stats")
@@ -114,6 +118,21 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
             Text("PAUSES " + store.pauseCount + (if (store.lastPauseAt > 0) " · last " + clockLabel(store.lastPauseAt) else ""), color = C.Dim, fontSize = 10.sp)
         }
 
+        SectionTitle("WEEKLY GOAL BY WEEK", store.weeksMet().toString() + " OF 4 MET")
+        KCard(accent = C.Cyan.copy(alpha = 0.6f), modifier = Modifier.padding(bottom = 10.dp)) {
+            val weeks = store.weeklyBreakdown()
+            for (w in weeks) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("WEEK " + w.label, color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(86.dp))
+                    Text(w.minutes.toString() + " / " + w.goal + " MIN", color = C.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (w.met) Pill("MET", C.Mint)
+                }
+                ProgressBar(if (w.goal > 0) w.minutes.toFloat() / w.goal.toFloat() else 0f, C.Cyan)
+                Spacer(Modifier.height(6.dp))
+            }
+            Text("One row per Sunday-to-Saturday week, with the goal set for that week.", color = C.Dim, fontSize = 9.sp)
+        }
+
         SectionTitle("FOCUS SCORE")
         KCard(accent = C.Gold, modifier = Modifier.padding(bottom = 10.dp)) {
             val sc = store.focusScore()
@@ -171,13 +190,14 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
             val maxV = ((days.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)).toFloat()
             Row(Modifier.fillMaxWidth().height(120.dp), verticalAlignment = Alignment.Bottom) {
                 for ((label, sec) in days) {
+                    val frac by animateFloatAsState(targetValue = (sec.toFloat() / maxV).coerceIn(0f, 1f), animationSpec = tween(500), label = "dayBar")
                     Column(
                         Modifier.weight(1f).height(120.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom
                     ) {
                         Box(
-                            Modifier.width(18.dp).height((36 + 64 * (sec.toFloat() / maxV)).dp)
+                            Modifier.width(18.dp).height((36 + 64 * frac).dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(if (sec >= Store.FOCUS_DAY_SEC) C.Emerald else C.Card2)
                         )
@@ -220,6 +240,7 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
                 val maxM = (bars.maxOf { it.second }.coerceAtLeast(1)).toFloat()
                 Row(Modifier.fillMaxWidth().height(120.dp), verticalAlignment = Alignment.Bottom) {
                     for (bar in bars) {
+                        val frac by animateFloatAsState(targetValue = (bar.second / maxM).coerceIn(0f, 1f), animationSpec = tween(500), label = "sessBar")
                         Column(
                             Modifier.weight(1f).height(120.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -227,7 +248,7 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
                         ) {
                             Text(bar.second.toString(), color = C.Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             Box(
-                                Modifier.width(18.dp).height((24 + 58 * (bar.second / maxM)).dp)
+                                Modifier.width(18.dp).height((24 + 58 * frac).dp)
                                     .clip(RoundedCornerShape(4.dp)).background(C.Emerald)
                             )
                             Text(bar.first.take(2), color = C.Muted, fontSize = 9.sp)
@@ -235,6 +256,20 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
                     }
                 }
             }
+        }
+
+        SectionTitle("SESSION AVERAGE")
+        KCard(accent = C.Mint.copy(alpha = 0.5f), modifier = Modifier.padding(bottom = 10.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                StatTile("AVG LENGTH", store.avgSessionMin().toString() + "m", "finished runs", C.Mint, Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                StatTile("STRICT RUNS", store.strictSessionCount().toString(), "in strict mode", C.Rose, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "COMPLETED " + store.completedSessionCount() + " OF " + store.sessionLog.size + " RUNS · AVG " + store.avgSessionMin() + " MIN",
+                color = C.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold
+            )
         }
 
         SectionTitle("SESSION HISTORY", store.sessionLog.size.toString() + " RUNS")
@@ -272,6 +307,38 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
                 ProgressBar(n.toFloat() / topMax.toFloat(), C.Mint)
                 Spacer(Modifier.height(4.dp))
             }
+        }
+
+        SectionTitle("SCREEN TIME TODAY")
+        KCard(accent = C.Cyan.copy(alpha = 0.5f), modifier = Modifier.padding(bottom = 10.dp)) {
+            val used = remember(stRefresh) { Usage.topApps(ctx, 6) }
+            val totalMin = used.sumOf { it.second } / 60L
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("TOTAL " + totalMin + " MIN", color = C.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                SmallBtn("REFRESH", C.Cyan) {
+                    stRefresh += 1
+                    stMsg = "SCREEN TIME UPDATED · " + clockLabel(System.currentTimeMillis())
+                    Eggs.fire(store, "screen_time")
+                }
+            }
+            if (stMsg.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(stMsg, color = C.Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(6.dp))
+            if (used.isEmpty()) EmptyNote("No screen time read yet. Check that Usage access is on.")
+            else {
+                val maxSec = (used.maxOf { it.second }.coerceAtLeast(1L)).toFloat()
+                for (row in used) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(Apps.label(ctx, row.first), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text((row.second / 60L).toString() + " min", color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    ProgressBar(row.second / maxSec, C.Cyan)
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
+            Text("Time in each app today, measured with Usage access. Companion view.", color = C.Dim, fontSize = 9.sp)
         }
 
         SectionTitle("BLOCK LOG", store.blockLog.size.toString() + " TRIES")
@@ -334,9 +401,17 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
 @Composable
 fun BlockLogScreen(store: Store, onBack: () -> Unit) {
     var filter by remember { mutableStateOf("all") }
+    var dayFilter by remember { mutableStateOf("all") }
     LaunchedEffect(Unit) { Eggs.fire(store, "block_detail") }
     val apps = store.blockedByApp.entries.sortedByDescending { it.value }.map { it.key }
-    val rows = if (filter == "all") store.blockLog.toList() else store.blockLog.filter { it.pkg == filter }
+    val dayMap = HashMap<String, Int>()
+    for (b in store.blockLog) {
+        val d = dateLabel(b.at)
+        dayMap[d] = (dayMap[d] ?: 0) + 1
+    }
+    val days = dayMap.entries.map { Pair(it.key, it.value) }.sortedByDescending { it.first }.take(5)
+    val byDay = if (dayFilter == "all") store.blockLog.toList() else store.blockLog.filter { dateLabel(it.at) == dayFilter }
+    val rows = if (filter == "all") byDay else byDay.filter { it.pkg == filter }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -344,12 +419,34 @@ fun BlockLogScreen(store: Store, onBack: () -> Unit) {
     ) {
         ScreenHeader("BLOCK LOG", onBack = onBack, right = store.blockLog.size.toString() + " TRIES")
         RowScroll {
+            Chip("ALL DAYS", dayFilter == "all", onClick = { dayFilter = "all" }, accent = C.Cyan)
+            for (d in days) {
+                Chip(d.first, dayFilter == d.first, onClick = {
+                    dayFilter = d.first
+                    Eggs.fire(store, "block_day")
+                }, accent = C.Gold)
+            }
+        }
+        RowScroll {
             Chip("ALL", filter == "all", onClick = { filter = "all" }, accent = C.Cyan)
             for (pkg in apps) {
                 Chip(store.targetLabel(pkg), filter == pkg, onClick = {
                     filter = pkg
                     Eggs.fire(store, "block_filter")
                 }, accent = C.Gold)
+            }
+        }
+        SectionTitle("BY DAY", days.size.toString() + " DAYS")
+        KCard(accent = C.Gold.copy(alpha = 0.5f), modifier = Modifier.padding(bottom = 10.dp)) {
+            if (days.isEmpty()) EmptyNote("No blocked tries logged yet.")
+            val maxD = (days.map { it.second }.maxOrNull() ?: 1).coerceAtLeast(1)
+            for (d in days) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(d.first, color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(d.second.toString() + " tries", color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                ProgressBar(d.second.toFloat() / maxD.toFloat(), C.Gold)
+                Spacer(Modifier.height(4.dp))
             }
         }
         KCard(accent = C.Cyan, modifier = Modifier.padding(bottom = 10.dp)) {

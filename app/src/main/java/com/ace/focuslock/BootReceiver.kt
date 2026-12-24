@@ -9,8 +9,9 @@ class BootReceiver : BroadcastReceiver() {
         val ctx = context ?: return
         if (intent == null) return
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            Store.of(ctx)
+            val store = Store.of(ctx)
             if (Perms.a11yOn(ctx)) Foreground.start(ctx)
+            ReminderScheduler.reschedule(ctx, store)
         }
     }
 }

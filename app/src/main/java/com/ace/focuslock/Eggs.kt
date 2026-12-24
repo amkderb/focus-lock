@@ -134,6 +134,17 @@ object Eggs {
         add("preset_schoolnight", "School Night Preset", "Add the School Night preset")
         add("dino_play", "Dino Run Over", "Finish one dino run")
         add("tile_tap", "Quick Tile", "Start a session from the quick tile")
+        // --- 1.5 additions ---
+        add("mode_apply", "Focus Mode", "Apply a focus mode", "Apply a mode twice")
+        add("mode_saved", "Mode Saved", "Save the current setup as a mode")
+        add("mode_delete", "Mode Removed", "Delete a focus mode")
+        add("remind_on", "Reminder On", "Turn on the session reminder", "Turn it on again")
+        add("remind_off", "Reminder Off", "Turn the reminder back off")
+        add("quote_cat", "Quote Category", "Pick a quote category", "Pick another quote category")
+        add("quote_shuffle", "Quote Shuffle", "Flip quote shuffle")
+        add("block_day", "Day Filter", "Filter the block log by day")
+        add("settings_export", "Settings Export", "Export your settings")
+        add("screen_time", "Screen Time", "Refresh the screen time view", "Refresh it again")
     }
 
     val all: List<Egg> get() = catalog
