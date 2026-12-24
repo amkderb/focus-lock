@@ -655,16 +655,19 @@ class Store private constructor(private val app: Context) {
         persist()
     }
 
+    @JvmName("applyQuoteCat")
     fun setQuoteCat(c: String) {
         quoteCat = c
         persist()
     }
 
+    @JvmName("applyQuoteShuffle")
     fun setQuoteShuffle(v: Boolean) {
         quoteShuffle = v
         persist()
     }
 
+    @JvmName("applyRemindBefore")
     fun setRemindBefore(min: Int) {
         remindBefore = min.coerceIn(0, 60)
         persist()
