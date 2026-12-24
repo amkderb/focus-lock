@@ -452,8 +452,29 @@ check "home ring label" "MIN TODAY" 05-home
 check "home quick stats" "THIS WEEK" 05-home
 check "home session button" "START SESSION" 05-home
 check "home duration 25" "25 MIN" 05-home
-check_any "home preset deep work" "DEEP WORK 90" 05-home "$OUT/all-ui.txt"
-check_any "home preset reading" "READING 45" 05-home "$OUT/all-ui.txt"
+# the preset chips (QUICK 15 / DEEP WORK 90 / READING 45) sit after the minute chips in a
+# horizontal row, so swipe that row left and dump it before checking them
+CHIPY=$(python3 - "$OUT/05-home.xml" <<'PYY'
+import sys, re, xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except Exception:
+    print(''); sys.exit(0)
+for n in root.iter('node'):
+    if 'HorizontalScrollView' in (n.get('class') or ''):
+        m = re.match(r'\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', n.get('bounds') or '')
+        if m:
+            print((int(m.group(2)) + int(m.group(4))) // 2); break
+PYY
+)
+if [ -z "${CHIPY:-}" ]; then CHIPY=$((H * 44 / 100)); fi
+adb shell input swipe $((W * 88 / 100)) $CHIPY $((W * 12 / 100)) $CHIPY 500 || true
+sleep 1
+dump_ui 05b-home-chips || true
+adb exec-out screencap -p > "$OUT/05b-home-chips.png" 2>/dev/null || true
+check_any "home preset quick" "QUICK 15" 05b-home-chips 05-home "$OUT/all-ui.txt"
+check_any "home preset deep work" "DEEP WORK 90" 05b-home-chips "$OUT/all-ui.txt"
+check_any "home preset reading" "READING 45" 05b-home-chips "$OUT/all-ui.txt"
 check "home demo button" "TRY A BLOCK SCREEN" 05-home
 check "home tabs rules" "RULES" 05-home
 check "home tabs stats" "STATS" 05-home
