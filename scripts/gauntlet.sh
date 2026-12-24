@@ -780,13 +780,15 @@ scroll_find "WEEKLY GOAL BY WEEK" 3 21a3-weekly >/dev/null 2>&1 || true
 check "stats weekly by week heading" "WEEKLY GOAL BY WEEK" 21a3-weekly
 check "stats weeks met" " OF 4 MET" 21a3-weekly
 check "stats pauses" "PAUSES " 21-stats
-check "stats streak tile" "STREAK" 21-stats
-check "stats longest tile" "LONGEST" 21-stats
-check "stats blocked today tile" "BLOCKED TODAY" 21-stats
 check "stats focus score" "FOCUS SCORE" 21-stats
 scroll_find "STREAK FREEZE" 10 21b-freeze >/dev/null 2>&1 || true
 check "stats streak freeze card" "STREAK FREEZE" 21b-freeze
 check "stats freezes left two" "FREEZES LEFT 2 / 2" 21b-freeze
+# the 1.5 stats cards push the STREAK / LONGEST / BLOCKED TODAY tiles below the first screen,
+# so read them from the scrolled dump (and the accumulated UI text)
+check_any "stats streak tile" "STREAK" 21b-freeze 21-stats "$OUT/all-ui.txt"
+check_any "stats longest tile" "LONGEST" 21b-freeze 21-stats "$OUT/all-ui.txt"
+check_any "stats blocked today tile" "BLOCKED TODAY" 21b-freeze 21-stats "$OUT/all-ui.txt"
 tap_in 21b-freeze "FREEZE YESTERDAY" || tap_find "FREEZE YESTERDAY" 2 30 || true
 wait_ui "YESTERDAY FROZEN" 20 21b2-freeze-used || true
 check "streak freeze used" "YESTERDAY FROZEN" 21b2-freeze-used
@@ -801,9 +803,10 @@ scroll_find_slow "SESSION CHART" 5 21d-chart >/dev/null 2>&1 || true
 check "stats session chart" "SESSION CHART" 21d-chart
 scroll_find "SESSION AVERAGE" 3 21d2-avg >/dev/null 2>&1 || true
 check "stats session average" "AVG LENGTH" 21d2-avg
-check_any "stats average line" "COMPLETED " 21d2-avg "$OUT/all-ui.txt"
 scroll_find "SCREEN TIME TODAY" 3 21d3-screen >/dev/null 2>&1 || true
 check "stats screen time" "SCREEN TIME TODAY" 21d3-screen
+# the COMPLETED x OF y RUNS line sits at the bottom of the SESSION AVERAGE card and shows in 21d3-screen
+check_any "stats average line" "COMPLETED " 21d3-screen 21d2-avg "$OUT/all-ui.txt"
 scroll_slow
 dump_ui 21d3b-screen || true
 adb exec-out screencap -p > "$OUT/21d3b-screen.png" 2>/dev/null || true
@@ -899,7 +902,15 @@ wait_ui "SHUFFLE ON" 30 23b7-shuffle || true
 check "settings shuffle on" "SHUFFLE ON" 23b7-shuffle
 scroll_find "COPY BACKUP" 16 23d-backup >/dev/null 2>&1 || true
 check "settings backup copy" "COPY BACKUP" 23d-backup
-tap_in 23d-backup "COPY BACKUP" || true
+# COPY BACKUP came to rest clipped at the bottom edge of the list; scroll a touch more so it is fully on screen
+scroll_slow
+dump_ui 23d2-backup || true
+adb exec-out screencap -p > "$OUT/23d2-backup.png" 2>/dev/null || true
+if has_needle "$OUT/23d2-backup.xml" "COPY BACKUP"; then
+  tap_in 23d2-backup "COPY BACKUP" || true
+else
+  tap_in 23d-backup "COPY BACKUP" || true
+fi
 wait_ui "BACKUP COPIED" 20 23e-backup-copied || true
 check "backup copied banner" "BACKUP COPIED" 23e-backup-copied
 tap_in 23e-backup-copied "EXPORT SETTINGS" || tap_find "EXPORT SETTINGS" 2 30 || true
@@ -1027,10 +1038,14 @@ adb shell dumpsys package "$PKG" > "$OUT/pkg.txt" 2>/dev/null || true
 if grep -qi "FocusAccessibility" "$OUT/pkg.txt"; then ok "accessibility service declared"; else bad "accessibility service declared"; fi
 if grep -q "FocusWidget" "$OUT/pkg.txt"; then ok "widget provider declared"; else bad "widget provider declared"; fi
 if grep -q "FocusTileService" "$OUT/pkg.txt"; then ok "quick settings tile declared"; else bad "quick settings tile declared"; fi
-if unzip -p "$APK" 'classes*.dex' 2>/dev/null | grep -aq "QuickActionReceiver"; then ok "widget quick action receiver declared"; else bad "widget quick action receiver declared"; fi
-if grep -q "FocusRingWidget" "$OUT/pkg.txt" || unzip -p "$APK" 'classes*.dex' 2>/dev/null | grep -aq "FocusRingWidget"; then ok "ring widget provider declared"; else bad "ring widget provider declared"; fi
-if unzip -l "$APK" 2>/dev/null | grep -q "res/xml/focus_ring_widget_info"; then ok "ring widget info in apk"; else bad "ring widget info in apk"; fi
-if unzip -l "$APK" 2>/dev/null | grep -q "res/layout/widget_focus_ring"; then ok "ring widget layout in apk"; else bad "ring widget layout in apk"; fi
+# set -o pipefail made every "unzip ... | grep -q" fail when grep closed the pipe early, so unzip into files first
+unzip -l "$APK" > "$OUT/apk-list.txt" 2>/dev/null || true
+unzip -p "$APK" 'classes*.dex' > "$OUT/apk-dex.bin" 2>/dev/null || true
+if grep -aq "QuickActionReceiver" "$OUT/apk-dex.bin"; then ok "widget quick action receiver declared"; else bad "widget quick action receiver declared"; fi
+if grep -q "FocusRingWidget" "$OUT/pkg.txt" || grep -aq "FocusRingWidget" "$OUT/apk-dex.bin"; then ok "ring widget provider declared"; else bad "ring widget provider declared"; fi
+if grep -q "res/xml/focus_ring_widget_info" "$OUT/apk-list.txt"; then ok "ring widget info in apk"; else bad "ring widget info in apk"; fi
+if grep -q "res/layout/widget_focus_ring" "$OUT/apk-list.txt"; then ok "ring widget layout in apk"; else bad "ring widget layout in apk"; fi
+rm -f "$OUT/apk-dex.bin" || true
 adb shell dumpsys notification --noredact > "$OUT/notif.txt" 2>/dev/null || true
 if grep -q "focus_reminders" "$OUT/notif.txt"; then ok "reminder notification channel"; else bad "reminder notification channel"; fi
 adb shell dumpsys alarm > "$OUT/alarm.txt" 2>/dev/null || true
