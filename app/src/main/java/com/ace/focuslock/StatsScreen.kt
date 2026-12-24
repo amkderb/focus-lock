@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,7 +30,9 @@ fun focusRank(totalMin: Int): String = when {
 }
 
 @Composable
-fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
+fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Unit) {
+    val ctx = LocalContext.current
+    var reportMsg by remember { mutableStateOf("") }
     var csvMsg by remember { mutableStateOf("") }
     var blockMsg by remember { mutableStateOf("") }
     var freezeMsg by remember { mutableStateOf("") }
@@ -47,7 +50,7 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
         KCard(accent = C.Gold, modifier = Modifier.padding(bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FocusRing(
-                    progress = (store.todayFocusSec.toFloat() / store.dailyGoalSec().toFloat()).coerceIn(0f, 1f),
+                    progress = (store.todayFocusSec.toFloat() / store.todayGoalSec().toFloat()).coerceIn(0f, 1f),
                     big = store.focusMinutes().toString(),
                     small = "MIN TODAY",
                     accent = C.Emerald,
@@ -56,7 +59,7 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("TODAY FOCUS", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Text(store.focusMinutes().toString() + " / " + store.dailyGoalMin + " min", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(store.focusMinutes().toString() + " / " + store.todayGoalMin() + " min", color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
                     Text("RANK " + focusRank(store.totalFocusMin()) + " · " + store.totalFocusMin() + " min all time", color = C.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("DAILY GOAL", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -71,6 +74,22 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
                     }, accent = C.Cyan)
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            Text("WEEKEND GOAL (FRI-SAT)", color = C.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(4.dp))
+            RowScroll {
+                Chip("WK SAME", store.weekendGoalMin == 0, onClick = { store.setWeekendGoal(0) }, accent = C.Frost)
+                for (g in listOf(10, 20, 30, 45, 60)) {
+                    Chip("WK ${g}m", store.weekendGoalMin == g, onClick = {
+                        store.setWeekendGoal(g)
+                        Eggs.fire(store, "weekend_goal")
+                    }, accent = C.Frost)
+                }
+            }
+            Text(
+                if (store.weekendGoalMin > 0) "Weekend goal: " + store.weekendGoalMin + " min" else "Weekend goal: same as daily",
+                color = C.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold
+            )
         }
 
         SectionTitle("WEEKLY GOAL", (store.weekFocusSec() / 60).toString() + " / " + store.weeklyGoalMin + " MIN")
@@ -266,15 +285,27 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
                     Text(b.title, color = C.Gold, fontSize = 10.sp)
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            GhostButton("VIEW ALL BLOCK LOG", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) { push(Route.BlockLog) }
         }
 
         SectionTitle("DINO RUN")
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
             Text("Beat your best " + store.dinoBest + " while a lock is on.", color = C.Muted, fontSize = 11.sp)
+            Text("DINO BOARD · BEST " + store.dinoBest + " · LV " + store.dinoLevelBest + " · PLAYS " + store.dinoPlays, color = C.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             DinoJump(height = 150.dp)
         }
 
+        if (reportMsg.isNotEmpty()) {
+            Text(reportMsg, color = C.Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        GhostButton("WEEKLY REPORT CARD", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
+            val name = ReportCard.save(ctx, store)
+            reportMsg = if (name.isEmpty()) "REPORT CARD FAILED" else "REPORT CARD SAVED · " + name
+            Eggs.fire(store, "report_card")
+        }
+        Spacer(Modifier.height(8.dp))
         if (csvMsg.isNotEmpty()) {
             Text(csvMsg, color = C.Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
         }
@@ -295,6 +326,49 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
         Spacer(Modifier.height(8.dp))
         GhostButton("RESET STATS", modifier = Modifier.fillMaxWidth(), fg = C.Danger) {
             gated { store.resetStats() }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+fun BlockLogScreen(store: Store, onBack: () -> Unit) {
+    var filter by remember { mutableStateOf("all") }
+    LaunchedEffect(Unit) { Eggs.fire(store, "block_detail") }
+    val apps = store.blockedByApp.entries.sortedByDescending { it.value }.map { it.key }
+    val rows = if (filter == "all") store.blockLog.toList() else store.blockLog.filter { it.pkg == filter }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp)
+    ) {
+        ScreenHeader("BLOCK LOG", onBack = onBack, right = store.blockLog.size.toString() + " TRIES")
+        RowScroll {
+            Chip("ALL", filter == "all", onClick = { filter = "all" }, accent = C.Cyan)
+            for (pkg in apps) {
+                Chip(store.targetLabel(pkg), filter == pkg, onClick = {
+                    filter = pkg
+                    Eggs.fire(store, "block_filter")
+                }, accent = C.Gold)
+            }
+        }
+        KCard(accent = C.Cyan, modifier = Modifier.padding(bottom = 10.dp)) {
+            Text("SHOWING " + rows.size + " OF " + store.blockLog.size + " TRIES", color = C.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(4.dp))
+            if (rows.isEmpty()) EmptyNote("No blocked tries logged yet.")
+            for (b in rows.reversed()) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(store.targetLabel(b.pkg), color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(dateLabel(b.at) + " " + clockLabel(b.at) + " · " + b.title, color = C.Muted, fontSize = 11.sp)
+                    }
+                    Text(b.pkg, color = C.Dim, fontSize = 9.sp)
+                }
+            }
+        }
+        GhostButton("EXPORT BLOCK LOG", modifier = Modifier.fillMaxWidth(), fg = C.Cyan) {
+            store.exportBlockCsv()
+            Eggs.fire(store, "block_csv")
         }
         Spacer(Modifier.height(20.dp))
     }

@@ -41,7 +41,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 14.dp)
     ) {
-        ScreenHeader("FOCUS LOCK", right = "v1.3", onTitleTap = { Eggs.fire(store, "tap_title") })
+        ScreenHeader("FOCUS LOCK", right = "v1.4", onTitleTap = { Eggs.fire(store, "tap_title") })
 
         if (!perm.ready) {
             KCard(accent = C.Amber, modifier = Modifier.padding(bottom = 10.dp)) {
@@ -188,7 +188,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FocusRing(
-                    progress = (store.todayFocusSec.toFloat() / store.dailyGoalSec().toFloat()).coerceIn(0f, 1f),
+                    progress = (store.todayFocusSec.toFloat() / store.todayGoalSec().toFloat()).coerceIn(0f, 1f),
                     big = store.focusMinutes().toString(),
                     small = "MIN TODAY",
                     accent = C.Emerald,
@@ -207,7 +207,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
                     Text("Streak day " + store.streak, color = C.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("Blocked today " + store.blockedToday, color = C.Muted, fontSize = 12.sp)
                     Text("THIS WEEK " + (store.weekFocusSec() / 60) + "/" + store.weeklyGoalMin + " MIN · SCORE " + store.focusScore(), color = C.Cyan, fontSize = 10.sp)
-                    Text(store.dailyGoalMin.toString() + " min of focus fills the ring", color = C.Dim, fontSize = 10.sp)
+                    Text(store.todayGoalMin().toString() + " min of focus fills the ring", color = C.Dim, fontSize = 10.sp)
                 }
             }
         }

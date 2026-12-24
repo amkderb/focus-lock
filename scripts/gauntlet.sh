@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Focus Lock Gauntlet (1.3). Wait-driven so it survives a slow (software emulated) phone:
+# Focus Lock Gauntlet (1.4). Wait-driven so it survives a slow (software emulated) phone:
 # every screen is waited for by its text before anything is tapped or checked.
 set -uo pipefail
 
@@ -445,7 +445,7 @@ tap_in 04d-onboarding-done "ENTER FOCUS LOCK" || true
 log "step 4 home + demo block"
 wait_ui "Focus Lock is ON" 90 05-home || true
 check "home title" "FOCUS LOCK" 05-home
-check "home version" "v1.3" 05-home
+check "home version" "v1.4" 05-home
 check "home master on" "Focus Lock is ON" 05-home
 check_absent "home no locking off warning" "LOCKING IS OFF" 05-home
 check "home ring label" "MIN TODAY" 05-home
@@ -525,6 +525,8 @@ check "rules skip today" "SKIP TODAY" 07-rules
 check "rules skip next button" "SKIP NEXT" 07-rules
 check_any "rules preset reading chip" "+ READING" 07-rules "$OUT/all-ui.txt"
 check_any "rules preset gaming chip" "+ GAMING OFF" 07-rules "$OUT/all-ui.txt"
+check_any "rules preset morning chip" "+ MORNING" 07-rules "$OUT/all-ui.txt"
+check_any "rules preset school night chip" "+ SCHOOL NIGHT" 07-rules "$OUT/all-ui.txt"
 tap_in 07-rules "SKIP NEXT" || tap_find "SKIP NEXT" 2 30 || true
 wait_ui "MATH CHECK" 45 07a-gate-skip || true
 solve_gate 07a-gate-skip || true
@@ -741,6 +743,10 @@ check "stats daily goal" "DAILY GOAL" 21-stats
 tap_in 21-stats "30m" || true
 wait_ui "0 / 30 min" 20 21a-goal || true
 check "daily goal 30 set" "0 / 30 min" 21a-goal
+check_any "stats weekend goal heading" "WEEKEND GOAL" 21a-goal 21-stats "$OUT/all-ui.txt"
+tap_find "WK 30m" 2 30 || true
+wait_ui "Weekend goal: 30 min" 30 21a2-weekend || true
+check "weekend goal 30 set" "Weekend goal: 30 min" 21a2-weekend
 check "stats pauses" "PAUSES " 21-stats
 check "stats streak tile" "STREAK" 21-stats
 check "stats longest tile" "LONGEST" 21-stats
@@ -755,7 +761,10 @@ check "streak freeze used" "YESTERDAY FROZEN" 21b2-freeze-used
 check "streak freeze left one" "FREEZES LEFT 1 / 2" 21b2-freeze-used
 scroll_find_slow "WEEK HEATMAP" 6 21c-heatmap >/dev/null 2>&1 || true
 check "stats heatmap" "WEEK HEATMAP" 21c-heatmap
-check "stats heatmap note" "Each square is a day" 21c-heatmap
+scroll_slow
+dump_ui 21c2-heatmap-note || true
+adb exec-out screencap -p > "$OUT/21c2-heatmap-note.png" 2>/dev/null || true
+check_any "stats heatmap note" "Each square is a day" 21c-heatmap 21c2-heatmap-note
 scroll_find_slow "SESSION CHART" 5 21d-chart >/dev/null 2>&1 || true
 check "stats session chart" "SESSION CHART" 21d-chart
 scroll_find "EXPORT STATS CSV" 12 21e-stats >/dev/null 2>&1 || true
@@ -782,6 +791,24 @@ check_any "stats block log" "BLOCK LOG" 21-stats "$OUT/all-ui.txt"
 check_any "stats most blocked" "MOST BLOCKED APPS" 21-stats "$OUT/all-ui.txt"
 check_any "stats dino run" "DINO RUN" 21-stats "$OUT/all-ui.txt"
 check_any "stats reset button" "RESET STATS" 21-stats "$OUT/all-ui.txt"
+check_any "stats dino board" "DINO BOARD" 21-stats "$OUT/all-ui.txt"
+scroll_top
+scroll_find "VIEW ALL BLOCK LOG" 16 21i-blocklog >/dev/null 2>&1 || true
+check "stats block log view button" "VIEW ALL BLOCK LOG" 21i-blocklog
+tap_in 21i-blocklog "VIEW ALL BLOCK LOG" || tap_find "VIEW ALL BLOCK LOG" 4 45 || true
+wait_ui "BLOCK LOG" 60 21j-blockdetail || true
+check "block log detail title" "BLOCK LOG" 21j-blockdetail
+check "block log filter all" "ALL" 21j-blockdetail
+check "block log detail count" "SHOWING 0 OF 0 TRIES" 21j-blockdetail
+tap_in 21j-blockdetail "← BACK" || tap_find "← BACK" 0 30 || true
+wait_ui "PROGRESS" 45 21k-stats-back || true
+scroll_find "WEEKLY REPORT CARD" 16 21l-report >/dev/null 2>&1 || true
+check "stats report card button" "WEEKLY REPORT CARD" 21l-report
+tap_in 21l-report "WEEKLY REPORT CARD" || tap_find "WEEKLY REPORT CARD" 4 30 || true
+wait_ui "REPORT CARD SAVED" 30 21m-report-saved || true
+check "report card saved banner" "REPORT CARD SAVED" 21m-report-saved
+adb exec-out "cat /storage/emulated/0/Android/data/$PKG/files/focuslock-week-*.png" > "$OUT/report-card.png" 2>/dev/null || true
+if [ "$(head -c 4 "$OUT/report-card.png" | od -An -tx1 | tr -d ' \n')" = "89504e47" ]; then ok "report card png file written"; else bad "report card png file written"; fi
 
 # =====================================================================
 # 10. settings behind the gate
@@ -825,10 +852,10 @@ fi
 wait_ui "INVALID BACKUP TEXT" 20 23g-invalid || true
 check "restore rejects junk" "INVALID BACKUP TEXT" 23g-invalid
 for i in 1 2 3 4 5 6 7 8 9 10; do
-  if dump_ui scroll2 && has_needle "$OUT/scroll2.xml" "FOCUS LOCK v1.3"; then cp "$OUT/scroll2.xml" "$OUT/23c-settings.xml"; break; fi
+  if dump_ui scroll2 && has_needle "$OUT/scroll2.xml" "FOCUS LOCK v1.4"; then cp "$OUT/scroll2.xml" "$OUT/23c-settings.xml"; break; fi
   scroll_mid
 done
-if [ ! -f "$OUT/23c-settings.xml" ] || ! has_needle "$OUT/23c-settings.xml" "FOCUS LOCK v1.3"; then cp -f "$OUT/scroll2.xml" "$OUT/23c-settings.xml" 2>/dev/null || true; fi
+if [ ! -f "$OUT/23c-settings.xml" ] || ! has_needle "$OUT/23c-settings.xml" "FOCUS LOCK v1.4"; then cp -f "$OUT/scroll2.xml" "$OUT/23c-settings.xml" 2>/dev/null || true; fi
 check_any "settings quotes section" "QUOTE OF THE LOCK" 23-settings "$OUT/all-ui.txt"
 check_any "settings quotes add" "ADD QUOTE" 23-settings "$OUT/all-ui.txt"
 check_any "settings emergency contacts" "EMERGENCY CONTACTS" 23-settings "$OUT/all-ui.txt"
@@ -839,8 +866,8 @@ check_any "settings hint card" "EGGS FOUND" 23-settings 23e-backup-copied 23f-re
 check_any "settings egg log button" "EGG LOG" 23-settings "$OUT/all-ui.txt"
 check_any "settings honest limits" "HONEST LIMITS" 23-settings "$OUT/all-ui.txt"
 check_any "settings honest uninstall" "cannot block its own uninstall" 23-settings "$OUT/all-ui.txt"
-check_any "settings version" "FOCUS LOCK v1.3" 23-settings 23c-settings "$OUT/all-ui.txt"
-check_any "settings eggs total 145" "/ 145" 23-settings "$OUT/all-ui.txt"
+check_any "settings version" "FOCUS LOCK v1.4" 23-settings 23c-settings "$OUT/all-ui.txt"
+check_any "settings eggs total 156" "/ 156" 23-settings "$OUT/all-ui.txt"
 check_any "settings block bg section" "BLOCK PAGE BACKGROUND" 23b-bg "$OUT/all-ui.txt"
 check_any "settings backup section" "BACKUP" 23d-backup "$OUT/all-ui.txt"
 check "settings build sha" "Build " 23c-settings
@@ -902,6 +929,7 @@ if grep -qF "blockStyle" "$OUT/prefs.xml"; then ok "block style saved on disk"; 
 if grep -qF "sessionLog" "$OUT/prefs.xml"; then ok "session history saved on disk"; else bad "session history saved on disk"; fi
 if grep -qF "eggs" "$OUT/prefs.xml"; then ok "eggs saved on disk"; else bad "eggs saved on disk"; fi
 if grep -qF 'blockBg&quot;:1' "$OUT/prefs.xml" || grep -qF 'blockBg":1' "$OUT/prefs.xml"; then ok "block bg saved on disk"; else bad "block bg saved on disk"; fi
+if grep -qF 'weekendGoal&quot;:30' "$OUT/prefs.xml" || grep -qF 'weekendGoal":30' "$OUT/prefs.xml"; then ok "weekend goal saved on disk"; else bad "weekend goal saved on disk"; fi
 if grep -qF "Gym copy" "$OUT/prefs.xml"; then ok "duplicate schedule saved on disk"; else bad "duplicate schedule saved on disk"; fi
 
 adb shell settings put secure enabled_accessibility_services "$PKG/$PKG.FocusAccessibility" >/dev/null 2>&1 || true
@@ -927,6 +955,8 @@ sleep 2
 adb shell dumpsys package "$PKG" > "$OUT/pkg.txt" 2>/dev/null || true
 if grep -qi "FocusAccessibility" "$OUT/pkg.txt"; then ok "accessibility service declared"; else bad "accessibility service declared"; fi
 if grep -q "FocusWidget" "$OUT/pkg.txt"; then ok "widget provider declared"; else bad "widget provider declared"; fi
+if grep -q "FocusTileService" "$OUT/pkg.txt"; then ok "quick settings tile declared"; else bad "quick settings tile declared"; fi
+if grep -q "QuickActionReceiver" "$OUT/pkg.txt"; then ok "widget quick action receiver declared"; else bad "widget quick action receiver declared"; fi
 adb shell settings get secure enabled_accessibility_services > "$OUT/a11y_setting.txt" 2>/dev/null || true
 if grep -q "com.ace.focuslock" "$OUT/a11y_setting.txt"; then ok "accessibility enabled in secure settings"; else bad "accessibility enabled in secure settings"; fi
 adb shell dumpsys device_policy > "$OUT/policy.txt" 2>/dev/null || true

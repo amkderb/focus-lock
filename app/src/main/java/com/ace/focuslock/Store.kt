@@ -59,6 +59,9 @@ class Store private constructor(private val app: Context) {
     var dailyGoalMin by mutableStateOf(10)
     var freezesLeft by mutableStateOf(2)
     var freezeMonth by mutableStateOf("")
+    var weekendGoalMin by mutableStateOf(0)
+    var dinoPlays by mutableStateOf(0)
+    var dinoLevelBest by mutableStateOf(1)
 
     val frozenDays = mutableStateMapOf<String, Boolean>()
 
@@ -117,6 +120,9 @@ class Store private constructor(private val app: Context) {
             dailyGoalMin = o.optInt("dailyGoal", 10).coerceIn(5, 240)
             freezesLeft = o.optInt("freezes", 2).coerceIn(0, 2)
             freezeMonth = o.optString("freezeMonth", monthKey())
+            weekendGoalMin = o.optInt("weekendGoal", 0).coerceIn(0, 240)
+            dinoPlays = o.optInt("dinoPlays", 0)
+            dinoLevelBest = o.optInt("dinoLevelBest", 1).coerceAtLeast(1)
             refillFreezesIfNeeded()
 
             val sch = o.optJSONArray("schedules") ?: JSONArray()
@@ -203,6 +209,9 @@ class Store private constructor(private val app: Context) {
         dailyGoalMin = 10
         freezesLeft = 2
         freezeMonth = monthKey()
+        weekendGoalMin = 0
+        dinoPlays = 0
+        dinoLevelBest = 1
         frozenDays.clear()
         defaultEmergencies()
     }
@@ -226,6 +235,9 @@ class Store private constructor(private val app: Context) {
         o.put("dailyGoal", dailyGoalMin)
         o.put("freezes", freezesLeft)
         o.put("freezeMonth", freezeMonth)
+        o.put("weekendGoal", weekendGoalMin)
+        o.put("dinoPlays", dinoPlays)
+        o.put("dinoLevelBest", dinoLevelBest)
         o.put("streak", streak)
         o.put("focusDay", focusDayKey)
         o.put("blockedDay", blockedDayKey)
@@ -340,6 +352,8 @@ class Store private constructor(private val app: Context) {
             "work" -> Schedule(id = newId(), name = "Work", days = Days.SCHOOL, startMin = 9 * 60, endMin = 17 * 60, targets = distract, enabled = true, colorIdx = 2)
             "reading" -> Schedule(id = newId(), name = "Reading", days = Days.ALL, startMin = 20 * 60, endMin = 21 * 60, targets = distract, enabled = true, colorIdx = 4)
             "gaming" -> Schedule(id = newId(), name = "Gaming off", days = Days.ALL, startMin = 18 * 60, endMin = 19 * 60, targets = distract, enabled = true, colorIdx = 5)
+            "morning" -> Schedule(id = newId(), name = "Morning", days = Days.ALL, startMin = 6 * 60, endMin = 7 * 60, targets = distract, enabled = true, colorIdx = 6)
+            "schoolnight" -> Schedule(id = newId(), name = "School Night", days = Days.SCHOOL, startMin = 21 * 60, endMin = 22 * 60, targets = distract, enabled = true, colorIdx = 7)
             else -> Schedule(id = newId(), name = "Evening", days = Days.ALL, startMin = 20 * 60, endMin = 22 * 60, targets = distract, enabled = true, colorIdx = 3)
         }
         schedules.add(s)
@@ -435,6 +449,35 @@ class Store private constructor(private val app: Context) {
     }
 
     fun dailyGoalSec(): Int = dailyGoalMin * 60
+
+    fun isWeekend(): Boolean {
+        val d = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        return d == Calendar.FRIDAY || d == Calendar.SATURDAY
+    }
+
+    fun todayGoalMin(): Int = if (isWeekend() && weekendGoalMin > 0) weekendGoalMin else dailyGoalMin
+
+    fun todayGoalSec(): Int = todayGoalMin() * 60
+
+    fun setWeekendGoal(min: Int) {
+        weekendGoalMin = min.coerceIn(0, 240)
+        persist()
+    }
+
+    fun registerDinoRun(score: Int) {
+        dinoPlays += 1
+        if (score > dinoBest) dinoBest = score
+        val lv = 1 + score / 15
+        if (lv > dinoLevelBest) dinoLevelBest = lv
+        Eggs.fire(this, "dino_play")
+        persist()
+    }
+
+    fun weekStartKey(): String {
+        val c = Calendar.getInstance()
+        c.add(Calendar.DAY_OF_MONTH, -6)
+        return String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+    }
 
     private fun monthKey(): String {
         val c = Calendar.getInstance()

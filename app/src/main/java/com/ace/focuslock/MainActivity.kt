@@ -41,6 +41,7 @@ sealed interface Route {
     data class ScheduleEdit(val id: String?) : Route
     data class LimitEdit(val id: String?) : Route
     data class GroupEdit(val id: String?) : Route
+    object BlockLog : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -111,6 +112,7 @@ fun AppShell(store: Store, resumeTick: Int) {
                 is Route.ScheduleEdit -> ScheduleEditor(store, current.id) { stack = stack.dropLast(1) }
                 is Route.LimitEdit -> LimitEditor(store, current.id) { stack = stack.dropLast(1) }
                 is Route.GroupEdit -> GroupEditor(store, current.id) { stack = stack.dropLast(1) }
+                is Route.BlockLog -> BlockLogScreen(store) { stack = stack.dropLast(1) }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -118,7 +120,7 @@ fun AppShell(store: Store, resumeTick: Int) {
                     when (tab) {
                         0 -> HomeScreen(store, resumeTick, gated = { askGate(it) })
                         1 -> RulesScreen(store, gated = { askGate(it) }, push = { stack = stack + it })
-                        2 -> StatsScreen(store, gated = { askGate(it) })
+                        2 -> StatsScreen(store, gated = { askGate(it) }, push = { stack = stack + it })
                         else -> SettingsScreen(store, resumeTick)
                     }
                 }

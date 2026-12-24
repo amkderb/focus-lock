@@ -87,6 +87,10 @@ fun RulesScreen(store: Store, gated: ((() -> Unit) -> Unit), push: (Route) -> Un
             Chip("+ READING", false, onClick = { gated { Eggs.fire(store, "preset_reading"); store.addPreset("reading") } }, accent = C.Violet)
             Chip("+ GAMING OFF", false, onClick = { gated { Eggs.fire(store, "preset_gaming"); store.addPreset("gaming") } }, accent = C.Pink)
         }
+        RowScroll {
+            Chip("+ MORNING", false, onClick = { gated { Eggs.fire(store, "preset_morning"); store.addPreset("morning") } }, accent = C.Lime)
+            Chip("+ SCHOOL NIGHT", false, onClick = { gated { Eggs.fire(store, "preset_schoolnight"); store.addPreset("schoolnight") } }, accent = C.Amber)
+        }
         Spacer(Modifier.height(10.dp))
 
         SectionTitle("DAILY LIMITS", store.limits.size.toString() + " TOTAL")

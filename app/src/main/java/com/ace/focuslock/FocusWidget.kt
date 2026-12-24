@@ -3,6 +3,7 @@ package com.ace.focuslock
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -44,8 +45,11 @@ class FocusWidget : AppWidgetProvider() {
                     val o = JSONObject(raw)
                     goal = o.optInt("dailyGoal", 10)
                     streak = o.optInt("streak", 0)
-                    val days = o.optJSONObject("days") ?: JSONObject()
                     val c = Calendar.getInstance()
+                    val dow = c.get(Calendar.DAY_OF_WEEK)
+                    val wk = o.optInt("weekendGoal", 0)
+                    if ((dow == Calendar.FRIDAY || dow == Calendar.SATURDAY) && wk > 0) goal = wk
+                    val days = o.optJSONObject("days") ?: JSONObject()
                     val key = String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
                     min = days.optInt(key, 0) / 60
                 }
@@ -57,7 +61,25 @@ class FocusWidget : AppWidgetProvider() {
             val i = Intent(ctx, MainActivity::class.java)
             val pi = PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.widget_root, pi)
+            val startIntent = Intent(ctx, QuickActionReceiver::class.java).setAction("com.ace.focuslock.START_25")
+            val spi = PendingIntent.getBroadcast(ctx, 1, startIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.widget_start, spi)
             return views
+        }
+    }
+}
+
+class QuickActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        val ctx = context?.applicationContext ?: return
+        if (intent?.action == "com.ace.focuslock.START_25") {
+            try {
+                val s = Store.of(ctx)
+                if (s.activeSession(System.currentTimeMillis()) == null) s.startSession(25, "Quick")
+                FocusWidget.refresh(ctx)
+            } catch (t: Throwable) {
+                // a widget tap that fails starts nothing
+            }
         }
     }
 }

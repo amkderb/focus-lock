@@ -62,6 +62,7 @@ fun DinoJump(modifier: Modifier = Modifier, height: Dp = 168.dp) {
 
     LaunchedEffect(round) {
         var last = 0L
+        var counted = false
         while (true) {
             withFrameNanos { now ->
                 if (last == 0L) last = now
@@ -94,14 +95,14 @@ fun DinoJump(modifier: Modifier = Modifier, height: Dp = 168.dp) {
                 for (o in moved) {
                     if (o + 0.05f > dinoL && o < dinoR && ny < 0.135f) {
                         dead = true
-                        if (score > best) {
-                            best = score
-                            store.dinoBest = score
-                            store.persist()
-                        }
                     }
                 }
                 score = (clock * 6f).toInt()
+                if (dead && !counted) {
+                    counted = true
+                    if (score > best) best = score
+                    store.registerDinoRun(score)
+                }
             }
         }
     }

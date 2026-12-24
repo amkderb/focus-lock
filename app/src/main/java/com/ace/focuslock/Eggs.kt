@@ -125,6 +125,15 @@ object Eggs {
         add("exception_clear", "Clear Skips", "Clear skipped dates")
         add("freeze_used", "Streak Freeze", "Freeze yesterday's streak", "Freeze it twice")
         add("block_csv", "Block Export", "Export the block log")
+        // --- 1.4 additions ---
+        add("weekend_goal", "Weekend Goal", "Pick a different goal for the weekend", "Change the weekend goal twice")
+        add("block_detail", "Block Ledger", "Open the full block log", "Open it twice")
+        add("block_filter", "App Filter", "Filter the block log by app")
+        add("report_card", "Report Card", "Save the weekly report card", "Save it twice")
+        add("preset_morning", "Morning Preset", "Add the Morning preset")
+        add("preset_schoolnight", "School Night Preset", "Add the School Night preset")
+        add("dino_play", "Dino Run Over", "Finish one dino run")
+        add("tile_tap", "Quick Tile", "Start a session from the quick tile")
     }
 
     val all: List<Egg> get() = catalog
