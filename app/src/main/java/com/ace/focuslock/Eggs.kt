@@ -109,6 +109,13 @@ object Eggs {
         add("weekend", "Weekend", "Open Focus Lock on a weekend")
         add("day1", "Day One", "Open Focus Lock on the 1st of a month")
         add("day28", "Day 28", "Open Focus Lock on the 28th of a month")
+        // --- 1.2 additions ---
+        add("stats_export", "Stats Export", "Export the numbers", "Export them twice")
+        add("backup_copy", "Backup Copy", "Copy your backup")
+        add("backup_restore", "Backup Restore", "Restore from a backup")
+        add("dup_sched", "Schedule Copy", "Duplicate a schedule", "Duplicate another")
+        add("bg_set", "Block Background", "Change the block background", "Change it again", "Third background")
+        add("pause_cooldown", "Cooldown Hit", "Hit the pause cooldown", "Hit it twice")
     }
 
     val all: List<Egg> get() = catalog

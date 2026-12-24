@@ -134,13 +134,17 @@ for n in root.iter('node'):
             continue
         if cand == want:
             if best_exact is None or area > best_exact[0]:
-                best_exact = (area, cx, cy)
+                best_exact = (area, cx, cy, y1, y2)
         if mode != 'exact' and want.lower() in cand.lower():
             if best_any is None or area > best_any[0]:
-                best_any = (area, cx, cy)
+                best_any = (area, cx, cy, y1, y2)
 best = best_exact if best_exact is not None else (best_any if mode != 'exact' else None)
 if best is not None:
-    print(f"{best[1]} {best[2]}")
+    bx, by, by1, by2 = best[1], best[2], best[3], best[4]
+    if (by2 - by1) < 45 and by1 > H - 160:
+        # the dump clips the bottom edge on this emulator: the real button is taller, tap its middle
+        by = min(by1 + 60, H - 20)
+    print(f"{bx} {by}")
 PY
 }
 
@@ -188,6 +192,7 @@ wait_ui() { # needle timeout outname
       fi
       if has_needle "$OUT/wait.xml" "$needle"; then
         cp "$OUT/wait.xml" "$OUT/$outname.xml"
+        adb exec-out screencap -p > "$OUT/$outname.png" 2>/dev/null || true
         log "ready [$needle] -> $outname"
         return 0
       fi
@@ -411,7 +416,7 @@ tap_in 04d-onboarding-done "ENTER FOCUS LOCK" || true
 log "step 4 home + demo block"
 wait_ui "Focus Lock is ON" 90 05-home || true
 check "home title" "FOCUS LOCK" 05-home
-check "home version" "v1.1" 05-home
+check "home version" "v1.2" 05-home
 check "home master on" "Focus Lock is ON" 05-home
 check_absent "home no locking off warning" "LOCKING IS OFF" 05-home
 check "home ring label" "MIN TODAY" 05-home
@@ -432,13 +437,17 @@ check "block time left" "TIME LEFT" 06-block
 check "block deep breath" "DEEP BREATH" 06-block
 check "block quote card" "WHILE YOU WAIT" 06-block
 check "block another quote" "ANOTHER QUOTE" 06-block
-check "block game" "TAP TO JUMP" 06-block
-check "block close preview" "CLOSE PREVIEW" 06-block
 check_absent "block strict demo has no exit" "SOLVE TO LEAVE" 06-block
-check_any "block emergency calls" "EMERGENCY CALLS" 06-block "$OUT/all-ui.txt"
-tap_find "ANOTHER QUOTE" 0 30 || true
+scroll_find "TAP TO JUMP" 3 06-block-b >/dev/null 2>&1 || true
+check_any "block game" "TAP TO JUMP" 06-block 06-block-b "$OUT/all-ui.txt"
+scroll_find "EMERGENCY CALLS" 4 06-block-c >/dev/null 2>&1 || true
+check_any "block emergency calls" "EMERGENCY CALLS" 06-block 06-block-b 06-block-c "$OUT/all-ui.txt"
+scroll_top
+tap_find "ANOTHER QUOTE" 3 30 || true
 sleep 2
-tap_find "CLOSE PREVIEW" 3 45 || true
+scroll_find "CLOSE PREVIEW" 6 06-block-d >/dev/null 2>&1 || true
+check_any "block close preview" "CLOSE PREVIEW" 06-block 06-block-d "$OUT/all-ui.txt"
+tap_in 06-block-d "CLOSE PREVIEW" || tap_find "CLOSE PREVIEW" 3 45 || true
 wait_ui "Focus Lock is ON" 60 06b-home-back || true
 check "back on home after preview" "Focus Lock is ON" 06b-home-back
 
@@ -529,12 +538,34 @@ tap_in 12-picker-camera "Camera" || true
 wait_ui "DONE (2)" 45 12b-picker-two || true
 check "picker done count two" "DONE (2)" 12b-picker-two
 tap_in 12b-picker-two "DONE (2)" || true
-wait_ui "Distractions, Camera" 60 13-sched-targets || true
+if ! wait_ui "Distractions, Camera" 6 13-sched-targets; then
+  if dump_ui 12c-picker && has_needle "$OUT/12c-picker.xml" "Search apps field"; then
+    tap_in 12c-picker "Search apps field" || true
+    sleep 2
+    if dump_ui 12d-picker && has_needle "$OUT/12d-picker.xml" "DONE (2)"; then
+      tap_in 12d-picker "DONE (2)" || true
+    fi
+  fi
+  wait_ui "Distractions, Camera" 60 13-sched-targets || true
+fi
 check "sched targets listed" "Distractions, Camera" 13-sched-targets
 tap_find "SAVE SCHEDULE" 5 60 || true
 wait_ui "RULES & LIMITS" 60 14-rules-saved || true
 check "sched gym saved" "Gym" 14-rules-saved
 check "sched gym time" "19:30 - 20:30" 14-rules-saved
+scroll_find "Gym" 6 14h-gym >/dev/null 2>&1 || true
+tap_in 14h-gym "Gym" || true
+wait_ui "MATH CHECK" 45 14-gate-dup || true
+solve_gate 14-gate-dup || true
+wait_ui "EDIT SCHEDULE" 60 14b-edit || true
+check "edit schedule opened" "EDIT SCHEDULE" 14b-edit
+scroll_find "DUPLICATE SCHEDULE" 5 14c-edit-dup >/dev/null 2>&1 || true
+check "schedule duplicate button" "DUPLICATE SCHEDULE" 14c-edit-dup
+tap_in 14c-edit-dup "DUPLICATE SCHEDULE" || tap_find "DUPLICATE SCHEDULE" 4 45 || true
+wait_ui "RULES & LIMITS" 60 14d-rules-dup || true
+scroll_find "Gym copy" 4 14e-dup-check >/dev/null 2>&1 || true
+check "schedule duplicated" "Gym copy" 14e-dup-check
+scroll_top
 
 # =====================================================================
 # 7. daily limit
@@ -582,6 +613,8 @@ check "group save button" "SAVE GROUP" 18-group-editor
 tap_in 18-group-editor "Group name field" || true
 sleep 2
 type_text "Social"
+adb shell input keyevent 66 || true
+sleep 1
 wait_ui "Social" 30 18b-group-name || true
 tap_find "GOLD" 1 30 || true
 sleep 1
@@ -596,7 +629,16 @@ check "group picker clock row" "Clock" 19b-group-picker-clock
 tap_in 19b-group-picker-clock "Clock" || true
 wait_ui "DONE (1)" 45 19c-group-done || true
 tap_in 19c-group-done "DONE (1)" || true
-wait_ui "GROUP DAILY LIMIT" 45 20-group-members || true
+if ! wait_ui "GROUP DAILY LIMIT" 6 20-group-members; then
+  if dump_ui 19d-group && has_needle "$OUT/19d-group.xml" "Search apps field"; then
+    tap_in 19d-group "Search apps field" || true
+    sleep 2
+    if dump_ui 19e-group && has_needle "$OUT/19e-group.xml" "DONE (1)"; then
+      tap_in 19e-group "DONE (1)" || true
+    fi
+  fi
+  wait_ui "GROUP DAILY LIMIT" 45 20-group-members || true
+fi
 check "group member listed" "Clock" 20-group-members
 sleep 1
 tap_find "60 MIN" 2 30 || true
@@ -625,7 +667,17 @@ check "stats pauses" "PAUSES " 21-stats
 check "stats streak tile" "STREAK" 21-stats
 check "stats longest tile" "LONGEST" 21-stats
 check "stats blocked today tile" "BLOCKED TODAY" 21-stats
-scroll_find "RESET STATS" 8 21d-stats >/dev/null 2>&1 || true
+check_any "stats focus score" "FOCUS SCORE" 21-stats "$OUT/all-ui.txt"
+check_any "stats heatmap" "WEEK HEATMAP" 21-stats "$OUT/all-ui.txt"
+check_any "stats session chart" "SESSION CHART" 21-stats "$OUT/all-ui.txt"
+scroll_find "EXPORT STATS CSV" 12 21e-stats >/dev/null 2>&1 || true
+check "stats export button" "EXPORT STATS CSV" 21e-stats
+tap_in 21e-stats "EXPORT STATS CSV" || tap_find "EXPORT STATS CSV" 2 30 || true
+wait_ui "CSV EXPORTED" 20 21f-stats-csv || true
+check "stats csv exported" "CSV EXPORTED" 21f-stats-csv
+adb shell "cat /storage/emulated/0/Android/data/$PKG/files/focuslock-stats-*.csv" > "$OUT/stats-csv.txt" 2>/dev/null || true
+if grep -q "focus_score" "$OUT/stats-csv.txt"; then ok "stats csv file has rows"; else bad "stats csv file has rows"; fi
+scroll_find "RESET STATS" 4 21d-stats >/dev/null 2>&1 || true
 check_any "stats total blocked tile" "TOTAL BLOCKED" 21-stats "$OUT/all-ui.txt"
 check_any "stats broken locks tile" "BROKEN LOCKS" 21-stats "$OUT/all-ui.txt"
 check_any "stats dino best tile" "DINO BEST" 21-stats "$OUT/all-ui.txt"
@@ -651,7 +703,31 @@ check "settings strict row" "Strict mode" 23-settings
 check "settings strict on" "STRICT IS ON" 23-settings
 check "settings emergency row" "Emergency & contacts" 23-settings
 check "settings vibrate row" "Vibrate on block" 23-settings
-scroll_find "FOCUS LOCK v1.1" 9 23c-settings || true
+scroll_find "BLOCK PAGE BACKGROUND" 6 23b-bg >/dev/null 2>&1 || true
+check "settings block bg" "BLOCK PAGE BACKGROUND" 23b-bg
+tap_in 23b-bg "NEBULA" || true
+sleep 1
+if dump_ui 23b2-bg; then
+  if grep -qF "NEBULA" "$OUT/23b2-bg.xml"; then ok "block bg chosen"; else bad "block bg chosen"; fi
+else
+  bad "block bg chosen"
+fi
+scroll_find "COPY BACKUP" 12 23d-backup >/dev/null 2>&1 || true
+check "settings backup copy" "COPY BACKUP" 23d-backup
+tap_in 23d-backup "COPY BACKUP" || true
+wait_ui "BACKUP COPIED" 20 23e-backup-copied || true
+check "backup copied banner" "BACKUP COPIED" 23e-backup-copied
+tap_in 23e-backup-copied "Restore field" || true
+sleep 1
+type_text "notabackup"
+adb shell input keyevent 66 || true
+sleep 1
+if dump_ui 23f-restore; then
+  tap_in 23f-restore "RESTORE BACKUP" || tap_find "RESTORE BACKUP" 0 20 || true
+fi
+wait_ui "INVALID BACKUP TEXT" 20 23g-invalid || true
+check "restore rejects junk" "INVALID BACKUP TEXT" 23g-invalid
+scroll_find "FOCUS LOCK v1.2" 10 23c-settings >/dev/null 2>&1 || true
 check_any "settings quotes section" "QUOTE OF THE LOCK" 23-settings "$OUT/all-ui.txt"
 check_any "settings quotes add" "ADD QUOTE" 23-settings "$OUT/all-ui.txt"
 check_any "settings emergency contacts" "EMERGENCY CONTACTS" 23-settings "$OUT/all-ui.txt"
@@ -662,7 +738,9 @@ check_any "settings todays hint" "TODAY'S HINT" 23-settings "$OUT/all-ui.txt"
 check_any "settings egg log button" "EGG LOG" 23-settings "$OUT/all-ui.txt"
 check_any "settings honest limits" "HONEST LIMITS" 23-settings "$OUT/all-ui.txt"
 check_any "settings honest uninstall" "cannot block its own uninstall" 23-settings "$OUT/all-ui.txt"
-check_any "settings version" "FOCUS LOCK v1.1" 23-settings "$OUT/all-ui.txt"
+check_any "settings version" "FOCUS LOCK v1.2" 23-settings "$OUT/all-ui.txt"
+check_any "settings block bg section" "BLOCK PAGE BACKGROUND" 23b-bg "$OUT/all-ui.txt"
+check_any "settings backup section" "BACKUP" 23d-backup "$OUT/all-ui.txt"
 check "settings build sha" "Build " 23c-settings
 scroll_top
 
@@ -721,6 +799,8 @@ if grep -qiF "camera" "$OUT/prefs.xml"; then ok "limit target saved on disk"; el
 if grep -qF "blockStyle" "$OUT/prefs.xml"; then ok "block style saved on disk"; else bad "block style saved on disk"; fi
 if grep -qF "sessionLog" "$OUT/prefs.xml"; then ok "session history saved on disk"; else bad "session history saved on disk"; fi
 if grep -qF "eggs" "$OUT/prefs.xml"; then ok "eggs saved on disk"; else bad "eggs saved on disk"; fi
+if grep -qF 'blockBg&quot;:1' "$OUT/prefs.xml" || grep -qF 'blockBg":1' "$OUT/prefs.xml"; then ok "block bg saved on disk"; else bad "block bg saved on disk"; fi
+if grep -qF "Gym copy" "$OUT/prefs.xml"; then ok "duplicate schedule saved on disk"; else bad "duplicate schedule saved on disk"; fi
 
 adb shell settings put secure enabled_accessibility_services "$PKG/$PKG.FocusAccessibility" >/dev/null 2>&1 || true
 adb shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
@@ -730,7 +810,8 @@ check "relaunch skips onboarding" "Focus Lock is ON" 30-relaunch
 check_absent "relaunch no welcome" "GET STARTED" 30-relaunch
 tap_in 30-relaunch "Tab RULES" || tap_find "Tab RULES" 0 30 || true
 wait_ui "RULES & LIMITS" 60 31-relaunch-rules || true
-check "relaunch keeps gym" "Gym" 31-relaunch-rules
+scroll_find "Gym" 8 31-relaunch-rules2 >/dev/null 2>&1 || true
+check "relaunch keeps gym" "Gym" 31-relaunch-rules2
 scroll_find "Social" 9 31b-relaunch-groups || true
 check "relaunch keeps social" "Social" 31b-relaunch-groups
 

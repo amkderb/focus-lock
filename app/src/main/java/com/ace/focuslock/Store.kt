@@ -16,6 +16,7 @@ class Store private constructor(private val app: Context) {
 
     companion object {
         const val FOCUS_DAY_SEC = 600
+        const val PAUSE_COOLDOWN_MS = 30 * 60 * 1000L
 
         @Volatile
         private var inst: Store? = null
@@ -54,6 +55,7 @@ class Store private constructor(private val app: Context) {
     var pauseCount by mutableStateOf(0)
     var lastPauseAt by mutableStateOf(0L)
     var lastSummary by mutableStateOf<SessionSummary?>(null)
+    var blockBg by mutableStateOf(0)
 
     var todayFocusSec by mutableStateOf(0)
     var focusDayKey by mutableStateOf(todayKey())
@@ -106,6 +108,7 @@ class Store private constructor(private val app: Context) {
             weeklyGoalMin = o.optInt("weeklyGoal", 120)
             pauseCount = o.optInt("pauses", 0)
             lastPauseAt = o.optLong("lastPause", 0L)
+            blockBg = o.optInt("blockBg", 0)
 
             val sch = o.optJSONArray("schedules") ?: JSONArray()
             for (i in 0 until sch.length()) schedules.add(Schedule.from(sch.getJSONObject(i)))
@@ -200,6 +203,7 @@ class Store private constructor(private val app: Context) {
         o.put("weeklyGoal", weeklyGoalMin)
         o.put("pauses", pauseCount)
         o.put("lastPause", lastPauseAt)
+        o.put("blockBg", blockBg)
         o.put("focusDay", focusDayKey)
         o.put("blockedDay", blockedDayKey)
         val sch = JSONArray()
@@ -394,6 +398,118 @@ class Store private constructor(private val app: Context) {
     fun setWeeklyGoal(min: Int) {
         weeklyGoalMin = min.coerceIn(30, 1200)
         persist()
+    }
+
+    fun canPause(now: Long): Boolean = lastPauseAt <= 0L || now - lastPauseAt >= PAUSE_COOLDOWN_MS
+
+    fun pauseCooldownLeft(now: Long): Long {
+        if (lastPauseAt <= 0L) return 0L
+        val left = PAUSE_COOLDOWN_MS - (now - lastPauseAt)
+        return if (left > 0L) left else 0L
+    }
+
+    @JvmName("applyBlockBg")
+    fun setBlockBg(v: Int) {
+        blockBg = v.coerceIn(0, 3)
+        persist()
+    }
+
+    fun focusScore(): Int {
+        val weekMin = weekFocusSec() / 60
+        val goal = if (weeklyGoalMin <= 0) 1 else weeklyGoalMin
+        var s = (weekMin.toFloat() / goal.toFloat() * 40f).toInt().coerceIn(0, 40)
+        s += (streak * 5).coerceIn(0, 25)
+        s += (sessionLog.count { it.completed } * 4).coerceIn(0, 20)
+        s += totalBlocked.coerceIn(0, 15)
+        s -= brokenLocks * 5
+        return s.coerceIn(0, 100)
+    }
+
+    fun heatmap5(): List<List<Pair<String, Int>>> {
+        val out = ArrayList<List<Pair<String, Int>>>()
+        val base = Calendar.getInstance()
+        base.set(Calendar.HOUR_OF_DAY, 12)
+        base.set(Calendar.MINUTE, 0)
+        base.set(Calendar.SECOND, 0)
+        base.set(Calendar.MILLISECOND, 0)
+        val dowIdx = ((base.get(Calendar.DAY_OF_WEEK) - 1) % 7 + 7) % 7
+        val start = base.clone() as Calendar
+        start.add(Calendar.DAY_OF_MONTH, -(dowIdx + 7 * 4))
+        val today = todayKey()
+        for (w in 0 until 5) {
+            val row = ArrayList<Pair<String, Int>>()
+            for (d in 0 until 7) {
+                val c = start.clone() as Calendar
+                c.add(Calendar.DAY_OF_MONTH, w * 7 + d)
+                val key = String.format("%04d-%02d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+                if (key > today) row.add(Pair("", -1)) else row.add(Pair(key, focusDays[key] ?: 0))
+            }
+            out.add(row)
+        }
+        return out
+    }
+
+    fun sessionChart(): List<Pair<String, Int>> = sessionLog.takeLast(8).map { Pair(clockLabel(it.startedAt), it.minutes) }
+
+    fun duplicateSchedule(id: String) {
+        val s = schedules.firstOrNull { it.id == id && !it.isSession } ?: return
+        schedules.add(s.copy(id = newId(), name = (s.name + " copy").take(24), isSession = false, endsAt = 0L, skipDate = ""))
+        persist()
+    }
+
+    fun backupJson(): String = sp.getString("state", "") ?: ""
+
+    fun restoreJson(text: String): Boolean {
+        val raw = text.trim()
+        if (raw.isEmpty()) return false
+        return try {
+            val o = JSONObject(raw)
+            if (!o.has("schedules") || !o.has("groups")) return false
+            schedules.clear()
+            limits.clear()
+            groups.clear()
+            customQuotes.clear()
+            emergencyContacts.clear()
+            sessionLog.clear()
+            blockLog.clear()
+            eggsFound.clear()
+            focusDays.clear()
+            blockedByApp.clear()
+            lastSummary = null
+            sp.edit().putString("state", raw).apply()
+            load()
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    fun exportCsv(): String {
+        return try {
+            val sb = StringBuilder()
+            sb.append("section,key,value\n")
+            sb.append("summary,date,").append(todayKey()).append("\n")
+            sb.append("summary,focus_min_today,").append(focusMinutes()).append("\n")
+            sb.append("summary,focus_min_total,").append(totalFocusMin()).append("\n")
+            sb.append("summary,focus_score,").append(focusScore()).append("\n")
+            sb.append("summary,streak,").append(streak).append("\n")
+            sb.append("summary,longest,").append(longest).append("\n")
+            sb.append("summary,total_blocked,").append(totalBlocked).append("\n")
+            sb.append("summary,broken_locks,").append(brokenLocks).append("\n")
+            sb.append("summary,pauses,").append(pauseCount).append("\n")
+            sb.append("section,day,min\n")
+            for (e in focusDays.entries.sortedBy { it.key }) sb.append("day,").append(e.key).append(",").append(e.value / 60).append("\n")
+            sb.append("section,session,minutes,completed,blocked\n")
+            for (r in sessionLog) sb.append("session,").append(r.name.replace(",", " ")).append(",").append(r.minutes).append(",").append(r.completed).append(",").append(r.blocked).append("\n")
+            sb.append("section,app,blocks\n")
+            for (p in topBlocked()) sb.append("app,").append(targetLabel(p.first).replace(",", " ")).append(",").append(p.second).append("\n")
+            val dir = app.getExternalFilesDir(null) ?: app.filesDir
+            val f = java.io.File(dir, "focuslock-stats-" + todayKey() + ".csv")
+            f.writeText(sb.toString())
+            f.absolutePath
+        } catch (t: Throwable) {
+            ""
+        }
     }
 
     fun targetLabel(target: String): String {

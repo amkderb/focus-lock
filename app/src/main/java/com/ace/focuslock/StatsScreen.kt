@@ -8,6 +8,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +30,7 @@ fun focusRank(totalMin: Int): String = when {
 
 @Composable
 fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
+    var csvMsg by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { Eggs.fire(store, "open_stats") }
 
     Column(
@@ -76,6 +81,21 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
             Text("PAUSES " + store.pauseCount + (if (store.lastPauseAt > 0) " · last " + clockLabel(store.lastPauseAt) else ""), color = C.Dim, fontSize = 10.sp)
         }
 
+        SectionTitle("FOCUS SCORE")
+        KCard(accent = C.Gold, modifier = Modifier.padding(bottom = 10.dp)) {
+            val sc = store.focusScore()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(sc.toString(), color = C.Gold, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("FOCUS SCORE", color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("weekly goal + streak + finished sessions + blocks, minus broken locks", color = C.Dim, fontSize = 9.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            ProgressBar(sc / 100f, C.Gold)
+        }
+
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
             StatTile("STREAK", store.streak.toString(), "days in a row", C.Gold, Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
@@ -115,6 +135,55 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
             }
         }
 
+        SectionTitle("WEEK HEATMAP", "5 WEEKS")
+        KCard(modifier = Modifier.padding(bottom = 10.dp)) {
+            val grid = store.heatmap5()
+            for (row in grid) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    for (cell in row) {
+                        val key = cell.first
+                        val sec = cell.second
+                        val col = when {
+                            key.isEmpty() -> C.Bg2
+                            sec >= Store.FOCUS_DAY_SEC * 3 -> C.Mint
+                            sec >= Store.FOCUS_DAY_SEC * 2 -> C.Emerald
+                            sec >= Store.FOCUS_DAY_SEC -> C.Cyan.copy(alpha = 0.75f)
+                            sec > 0 -> C.Card2
+                            else -> C.Bg2
+                        }
+                        Box(Modifier.weight(1f).padding(end = 3.dp).height(22.dp).clip(RoundedCornerShape(4.dp)).background(col))
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("Each square is a day; brighter means more focus minutes.", color = C.Dim, fontSize = 9.sp)
+        }
+
+        SectionTitle("SESSION CHART", "MIN PER RUN")
+        KCard(modifier = Modifier.padding(bottom = 10.dp)) {
+            val bars = store.sessionChart()
+            if (bars.isEmpty()) EmptyNote("No sessions charted yet.")
+            else {
+                val maxM = (bars.maxOf { it.second }.coerceAtLeast(1)).toFloat()
+                Row(Modifier.fillMaxWidth().height(120.dp), verticalAlignment = Alignment.Bottom) {
+                    for (bar in bars) {
+                        Column(
+                            Modifier.weight(1f).height(120.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom
+                        ) {
+                            Text(bar.second.toString(), color = C.Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Box(
+                                Modifier.width(18.dp).height((24 + 58 * (bar.second / maxM)).dp)
+                                    .clip(RoundedCornerShape(4.dp)).background(C.Emerald)
+                            )
+                            Text(bar.first.take(2), color = C.Muted, fontSize = 9.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         SectionTitle("SESSION HISTORY", store.sessionLog.size.toString() + " RUNS")
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
             val runs = store.sessionLog.takeLast(8).reversed()
@@ -141,11 +210,14 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
             val top = store.topBlocked()
             if (top.isEmpty()) EmptyNote("Nothing blocked yet. Open a locked app to see it here.")
+            val topMax = (top.firstOrNull()?.second ?: 1).coerceAtLeast(1)
             for ((pkg, n) in top) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(store.targetLabel(pkg), color = C.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text(n.toString() + " blocks", color = C.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
+                ProgressBar(n.toFloat() / topMax.toFloat(), C.Mint)
+                Spacer(Modifier.height(4.dp))
             }
         }
 
@@ -169,6 +241,15 @@ fun StatsScreen(store: Store, gated: ((() -> Unit) -> Unit)) {
             DinoJump(height = 150.dp)
         }
 
+        if (csvMsg.isNotEmpty()) {
+            Text(csvMsg, color = C.Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        GhostButton("EXPORT STATS CSV", modifier = Modifier.fillMaxWidth(), fg = C.Mint) {
+            val path = store.exportCsv()
+            csvMsg = if (path.isEmpty()) "CSV EXPORT FAILED" else "CSV EXPORTED · " + path.substringAfterLast("/")
+            Eggs.fire(store, "stats_export")
+        }
+        Spacer(Modifier.height(8.dp))
         GhostButton("RESET STATS", modifier = Modifier.fillMaxWidth(), fg = C.Danger) {
             gated { store.resetStats() }
         }

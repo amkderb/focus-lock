@@ -1,5 +1,8 @@
 package com.ace.focuslock
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -23,6 +26,8 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
     var newQuote by remember { mutableStateOf("") }
     var emName by remember { mutableStateOf("") }
     var emNum by remember { mutableStateOf("") }
+    var backupMsg by remember { mutableStateOf("") }
+    var restoreText by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { Eggs.fire(store, "open_settings") }
 
@@ -61,6 +66,20 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
             SwitchRow("Focus Lock master", "OFF pauses every schedule, limit and session", store.masterOn) { store.setMaster(it) }
             SwitchRow("Emergency & contacts", "Dialer, emergency calls and contacts stay open", store.allowCalls) { store.setAllowCalls(it) }
             SwitchRow("Vibrate on block", "Buzz and show a quote when an app is blocked", store.blockNotify) { store.setBlockNotify(it) }
+        }
+
+        SectionTitle("BLOCK PAGE BACKGROUND", C.blockBgName(store.blockBg))
+        KCard(modifier = Modifier.padding(bottom = 10.dp)) {
+            Text("The colour wash behind the block screen.", color = C.Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            RowScroll {
+                for (i in 0 until 4) {
+                    Chip(C.blockBgName(i), store.blockBg == i, onClick = {
+                        store.setBlockBg(i)
+                        Eggs.fire(store, "bg_set")
+                    }, accent = C.blockBgColors(i).first())
+                }
+            }
         }
 
         SectionTitle("QUOTES", Quotes.all(store).size.toString() + " TOTAL")
@@ -147,6 +166,38 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
             GhostButton("EGG LOG", modifier = Modifier.fillMaxWidth(), fg = C.Gold) { showEggs = true }
         }
 
+        SectionTitle("BACKUP", "SETTINGS JSON")
+        KCard(modifier = Modifier.padding(bottom = 10.dp)) {
+            Text("Copy your rules, stats and settings as text, or paste a backup to restore it.", color = C.Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            PButton("COPY BACKUP", modifier = Modifier.fillMaxWidth()) {
+                try {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Focus Lock backup", store.backupJson()))
+                    backupMsg = "BACKUP COPIED · " + store.backupJson().length + " CHARS"
+                    Eggs.fire(store, "backup_copy")
+                } catch (t: Throwable) {
+                    backupMsg = "COPY FAILED"
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Field(value = restoreText, onChange = { restoreText = it }, label = "Paste backup JSON", desc = "Restore field")
+            Spacer(Modifier.height(6.dp))
+            GhostButton("RESTORE BACKUP", modifier = Modifier.fillMaxWidth(), fg = C.Gold) {
+                if (store.restoreJson(restoreText)) {
+                    restoreText = ""
+                    backupMsg = "BACKUP RESTORED"
+                    Eggs.fire(store, "backup_restore")
+                } else {
+                    backupMsg = "INVALID BACKUP TEXT"
+                }
+            }
+            if (backupMsg.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(backupMsg, color = C.Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
         SectionTitle("HONEST LIMITS")
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
             Text(
@@ -169,7 +220,7 @@ fun SettingsScreen(store: Store, resumeTick: Int) {
 
         SectionTitle("ABOUT")
         KCard(modifier = Modifier.padding(bottom = 10.dp)) {
-            Text("FOCUS LOCK v1.1", color = C.Gold, fontFamily = C.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("FOCUS LOCK v1.2", color = C.Gold, fontFamily = C.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("Build " + BuildConfig.GIT_SHA.take(7), color = C.Dim, fontSize = 11.sp)
             Text("Personal app for Ace. Never Google Play.", color = C.Muted, fontSize = 11.sp)
             Spacer(Modifier.height(8.dp))

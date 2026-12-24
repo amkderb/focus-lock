@@ -20,6 +20,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var pickMin by remember { mutableStateOf(25) }
     var warnPause by remember { mutableStateOf(false) }
+    var warnCooldown by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         Eggs.fire(store, "open_home")
@@ -39,7 +40,7 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 14.dp)
     ) {
-        ScreenHeader("FOCUS LOCK", right = "v1.1", onTitleTap = { Eggs.fire(store, "tap_title") })
+        ScreenHeader("FOCUS LOCK", right = "v1.2", onTitleTap = { Eggs.fire(store, "tap_title") })
 
         if (!perm.ready) {
             KCard(accent = C.Amber, modifier = Modifier.padding(bottom = 10.dp)) {
@@ -76,6 +77,19 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
             }
         }
 
+        if (warnCooldown) {
+            KCard(accent = C.Amber, modifier = Modifier.padding(bottom = 10.dp)) {
+                Text("PAUSE COOLDOWN", color = C.Amber, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "You paused at " + clockLabel(store.lastPauseAt) + ". Another pause unlocks in " + countdownLabel(store.pauseCooldownLeft(System.currentTimeMillis())) + ".",
+                    color = C.Muted, fontSize = 11.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                GhostButton("OK, KEEP IT ON", modifier = Modifier.fillMaxWidth(), fg = C.Mint) { warnCooldown = false }
+            }
+        }
+
         KCard(accent = if (store.masterOn) C.Emerald else C.Border, modifier = Modifier.padding(bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -94,7 +108,12 @@ fun HomeScreen(store: Store, resumeTick: Int, gated: ((() -> Unit) -> Unit)) {
                         Eggs.fire(store, "master_toggle")
                         store.setMaster(true)
                     } else {
-                        warnPause = true
+                        if (store.canPause(System.currentTimeMillis())) {
+                            warnPause = true
+                        } else {
+                            warnCooldown = true
+                            Eggs.fire(store, "pause_cooldown")
+                        }
                     }
                 }
             }

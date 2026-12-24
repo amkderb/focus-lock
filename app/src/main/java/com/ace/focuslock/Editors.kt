@@ -261,6 +261,14 @@ fun ScheduleEditor(store: Store, id: String?, onBack: () -> Unit) {
             Eggs.fire(store, "sched_saved")
             onBack()
         }
+        if (existing != null) {
+            Spacer(Modifier.height(8.dp))
+            GhostButton("DUPLICATE SCHEDULE", modifier = Modifier.fillMaxWidth(), fg = C.Mint) {
+                store.duplicateSchedule(existing.id)
+                Eggs.fire(store, "dup_sched")
+                onBack()
+            }
+        }
         Spacer(Modifier.height(20.dp))
     }
 }
@@ -407,7 +415,7 @@ fun GroupEditor(store: Store, id: String?, onBack: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         SectionTitle("BLOCK PAGE", C.styleName(blockStyle))
         RowScroll {
-            val styles = listOf("SYSTEM", "MONARCH", "SHADOW", "CRIMSON")
+            val styles = listOf("SYSTEM", "MONARCH", "SHADOW", "CRIMSON", "OCEAN", "EMBER")
             for (i in styles.indices) {
                 Chip(styles[i], blockStyle == i, onClick = {
                     blockStyle = i

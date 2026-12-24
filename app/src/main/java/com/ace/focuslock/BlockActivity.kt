@@ -143,7 +143,7 @@ fun BlockScreen(info: BlockInfo, onLeave: () -> Unit) {
         label = "breathPhase"
     )
 
-    Box(Modifier.fillMaxSize().background(C.Bg).systemBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(C.blockBgColors(store.blockBg))).systemBarsPadding()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally

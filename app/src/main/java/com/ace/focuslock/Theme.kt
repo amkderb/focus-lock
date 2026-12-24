@@ -25,6 +25,8 @@ object C {
     val Pink = Color(0xFFEC4899)
     val Lime = Color(0xFF84CC16)
     val Ink = Color(0xFF04101C)
+    val Ember = Color(0xFFFF7A1A)
+    val Frost = Color(0xFFB6E3FF)
     val Serif = FontFamily.Serif
     val Accents = listOf(Emerald, Gold, Cyan, Violet, Pink, Lime, Blue, Amber)
 
@@ -40,6 +42,8 @@ object C {
         1 -> Gold
         2 -> Violet
         3 -> Rose
+        4 -> Blue
+        5 -> Ember
         else -> Cyan
     }
 
@@ -47,6 +51,22 @@ object C {
         1 -> "MONARCH"
         2 -> "SHADOW"
         3 -> "CRIMSON"
+        4 -> "OCEAN"
+        5 -> "EMBER"
         else -> "SYSTEM"
+    }
+
+    fun blockBgName(i: Int): String = when (i) {
+        1 -> "NEBULA"
+        2 -> "EMBER"
+        3 -> "FROST"
+        else -> "INK"
+    }
+
+    fun blockBgColors(i: Int): List<Color> = when (i) {
+        1 -> listOf(Color(0xFF1B0B3B), Color(0xFF03060E))
+        2 -> listOf(Color(0xFF2E1105), Color(0xFF03060E))
+        3 -> listOf(Color(0xFF06283C), Color(0xFF03060E))
+        else -> listOf(Color(0xFF050C1A), Color(0xFF03060E))
     }
 }
